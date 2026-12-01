@@ -14,6 +14,11 @@ const nextConfig: NextConfig = {
     '@ai-sdk/sandbox-just-bash',
     'ai-sdk-sandbox-local',
     'pg',
+    'esbuild',
+    'e2b',
+    '@e2b/ai-sdk-sandbox',
+    '@aws-sdk/client-ec2',
+    '@modelcontextprotocol/sdk',
   ],
 };
 

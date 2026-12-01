@@ -1,73 +1,109 @@
 import Link from 'next/link';
+import { ArrowRightIcon, BotIcon, CloudIcon, FolderKanbanIcon, PlusIcon, ServerIcon } from 'lucide-react';
 import { listProjects, registrySnapshot } from '@/core/projects';
-import { listInstalledSkills } from '@/core/skills/library';
-import { NewProjectForm } from '@/components/new-project-form';
-import { StatusPill, timeAgo } from '@/components/ui';
+import { listEnvironments } from '@/core/environments';
+import { listNodes } from '@/core/nodes/service';
+import { Button } from '@/components/ui/button';
+import { EmptyState, Page, PageHeader, Pill, ProviderMark, StatCard, StatusPill, plural, timeAgo } from '@/components/app/common';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
-  const [projects, registry, installed] = await Promise.all([
-    listProjects(),
-    registrySnapshot(),
-    listInstalledSkills(),
-  ]);
-  const harnessName = new Map(registry.harnesses.map((h) => [h.id, h.name]));
-  const sandboxName = new Map(registry.sandboxes.map((s) => [s.id, s.name]));
-  const readyHarnesses = registry.harnesses.filter((h) => h.status.ready).length;
+  const [projects, registry, envs, nodes] = await Promise.all([listProjects(), registrySnapshot(), listEnvironments(), listNodes()]);
+  const agent = new Map(registry.harnesses.map((h) => [h.id, h]));
+  const where = new Map(registry.sandboxes.map((s) => [s.id, s]));
+  const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
+  const running = envs.filter((e) => e.status === 'running').length;
+  const ready = registry.harnesses.filter((h) => h.status.ready && h.id !== 'demo').length;
 
   return (
-    <div className="mx-auto max-w-7xl px-6 py-8">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-          <p className="mt-1 text-sm text-dim">
-            Every project is a session: its own sandbox, its own harness, its own skills.
-          </p>
-        </div>
-        <div className="flex gap-2 text-xs">
-          <span className="chip">{registry.harnesses.length} harnesses · {readyHarnesses} ready</span>
-          <span className="chip">{registry.sandboxes.length} sandbox providers</span>
-          <span className="chip">{installed.length} skills installed</span>
-        </div>
-      </header>
-
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_440px]">
-        <section className="grid content-start gap-3">
-          {projects.length === 0 && (
-            <div className="card grid place-items-center p-12 text-center text-sm text-dim">
-              No projects yet. Describe a task on the right to spin one up.
-            </div>
-          )}
-          {projects.map((p) => (
-            <Link key={p.id} href={`/projects/${p.id}`} className="card group block p-4 transition hover:border-line-2">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate font-medium group-hover:text-accent">{p.name}</h3>
-                    <StatusPill status={p.status} />
-                  </div>
-                  {p.lastPrompt && <p className="mt-1 line-clamp-1 font-mono text-xs text-dim">› {p.lastPrompt}</p>}
-                </div>
-                <span className="shrink-0 text-xs text-mute">{timeAgo(p.updatedAt)}</span>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-                <span className="chip">⌘ {harnessName.get(p.harnessId) ?? p.harnessId}</span>
-                <span className="chip">▣ {sandboxName.get(p.sandboxProvider) ?? p.sandboxProvider}</span>
-                <span className="chip">✦ {p.skillCount} skills</span>
-                <span className="chip">{p.runCount} runs</span>
-              </div>
+    <Page>
+      <PageHeader
+        title="Projects"
+        description="Each project is a workspace where an AI agent works on your task in its own isolated environment."
+        actions={
+          <Button asChild size="lg">
+            <Link href="/projects/new">
+              <PlusIcon /> New project
             </Link>
-          ))}
-        </section>
+          </Button>
+        }
+      />
 
-        <aside>
-          <NewProjectForm
-            registry={registry}
-            installed={installed.map((s) => ({ id: s.id, name: s.name, description: s.description, tags: s.tags }))}
-          />
-        </aside>
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Projects" value={projects.length} hint={`${projects.filter((p) => p.status === 'running').length} working right now`} icon={<FolderKanbanIcon className="size-4" />} />
+        <StatCard label="Active environments" value={running} hint={`${envs.length} total, across ${new Set(envs.map((e) => e.provider)).size || 0} providers`} icon={<CloudIcon className="size-4" />} />
+        <StatCard label="Your servers" value={`${nodes.filter((n) => n.online).length}/${nodes.length}`} hint="online" icon={<ServerIcon className="size-4" />} />
+        <StatCard
+          label="Agents ready"
+          value={`${ready}/${registry.harnesses.length - 1}`}
+          hint={ready ? 'connected to a model provider' : <Link href="/settings" className="text-primary hover:underline">Add an API key →</Link>}
+          icon={<BotIcon className="size-4" />}
+        />
       </div>
-    </div>
+
+      {projects.length === 0 ? (
+        <EmptyState
+          icon={<FolderKanbanIcon className="size-5" />}
+          title="Create your first project"
+          action={
+            <Button asChild>
+              <Link href="/projects/new">
+                <PlusIcon /> New project
+              </Link>
+            </Button>
+          }
+        >
+          Describe what you want built or fixed, pick an agent and where it should run. You can try it without any API keys using the
+          demo agent.
+        </EmptyState>
+      ) : (
+        <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+          <div className="grid grid-cols-[minmax(0,2.2fr)_1.2fr_1.2fr_0.9fr_0.7fr_24px] gap-4 border-b bg-muted/50 px-5 py-2.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <span>Project</span>
+            <span>Agent</span>
+            <span>Runs on</span>
+            <span>Status</span>
+            <span>Updated</span>
+            <span />
+          </div>
+          {projects.map((p) => {
+            const a = agent.get(p.harnessId);
+            const w = where.get(p.sandboxProvider);
+            return (
+              <Link
+                key={p.id}
+                href={`/projects/${p.id}`}
+                className="group grid grid-cols-[minmax(0,2.2fr)_1.2fr_1.2fr_0.9fr_0.7fr_24px] items-center gap-4 border-b px-5 py-4 last:border-0 hover:bg-brand-50/40"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium group-hover:text-primary">{p.name}</div>
+                  <div className="mt-0.5 truncate text-sm text-muted-foreground">{p.lastPrompt ?? p.description ?? 'No tasks yet'}</div>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <Pill>{plural(p.skillCount, 'skill')}</Pill>
+                    <Pill>{plural(p.runCount, 'task')}</Pill>
+                  </div>
+                </div>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ProviderMark id={p.harnessId} className="size-8" />
+                  <span className="truncate text-sm">{a?.name ?? p.harnessId}</span>
+                </div>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <ProviderMark id={p.sandboxProvider} className="size-8" />
+                  <span className="truncate text-sm">
+                    {p.sandboxProvider === 'server' ? nodeName.get(p.nodeId ?? '') ?? 'Your server' : w?.name}
+                  </span>
+                </div>
+                <div>
+                  <StatusPill status={p.status} />
+                </div>
+                <span className="text-sm text-muted-foreground">{timeAgo(p.updatedAt)}</span>
+                <ArrowRightIcon className="size-4 text-muted-foreground opacity-0 transition group-hover:opacity-100" />
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </Page>
   );
 }

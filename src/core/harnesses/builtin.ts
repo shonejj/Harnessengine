@@ -26,7 +26,9 @@ export const claudeCodeHarness = defineAiSdkHarness({
   models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   defaultModel: 'claude-sonnet-5-5',
   capabilities: full,
-  load: async () => (await import('@ai-sdk/harness-claude-code')).claudeCode,
+  tagline: "Anthropic's coding agent. Strong at large, multi-step changes.",
+  alsoReadyWith: ['ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK'],
+  create: async (s) => (await import('@ai-sdk/harness-claude-code')).createClaudeCode(s as any),
 });
 
 export const codexHarness = defineAiSdkHarness({
@@ -40,7 +42,9 @@ export const codexHarness = defineAiSdkHarness({
   credentials: ['OPENAI_API_KEY', 'CODEX_API_KEY', 'AI_GATEWAY_API_KEY'],
   models: ['gpt-5.5-codex', 'gpt-5.5'],
   capabilities: { ...full, toolApproval: false },
-  load: async () => (await import('@ai-sdk/harness-codex')).codex,
+  tagline: "OpenAI's coding agent, tuned for GPT Codex models.",
+  alsoReadyWith: ['OPENAI_BASE_URL'],
+  create: async (s) => (await import('@ai-sdk/harness-codex')).createCodex(s as any),
 });
 
 export const copilotHarness = defineAiSdkHarness({
@@ -54,7 +58,8 @@ export const copilotHarness = defineAiSdkHarness({
   credentials: ['GITHUB_TOKEN', 'COPILOT_GITHUB_TOKEN', 'GH_TOKEN'],
   models: ['default'],
   capabilities: { ...full, structuredOutput: false, toolApproval: false },
-  load: async () => (await import('@ai-sdk/harness-github-copilot')).githubCopilot,
+  tagline: 'GitHub Copilot in the terminal, billed to your Copilot plan.',
+  create: async (s) => (await import('@ai-sdk/harness-github-copilot')).createGitHubCopilot(s as any),
 });
 
 export const openCodeHarness = defineAiSdkHarness({
@@ -68,7 +73,9 @@ export const openCodeHarness = defineAiSdkHarness({
   credentials: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AI_GATEWAY_API_KEY'],
   models: ['anthropic/claude-sonnet-5-5', 'openai/gpt-5.5'],
   capabilities: full,
-  load: async () => (await import('@ai-sdk/harness-opencode')).openCode,
+  tagline: 'Open-source agent that works with almost any model provider.',
+  alsoReadyWith: ['GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OPENAI_BASE_URL'],
+  create: async (s) => (await import('@ai-sdk/harness-opencode')).createOpenCode(s as any),
 });
 
 export const piHarness = defineAiSdkHarness({
@@ -81,7 +88,9 @@ export const piHarness = defineAiSdkHarness({
   credentials: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'AI_GATEWAY_API_KEY'],
   models: ['anthropic/claude-sonnet-5-5'],
   capabilities: { ...full, structuredOutput: false },
-  load: async () => (await import('@ai-sdk/harness-pi')).pi,
+  tagline: 'Lightweight agent that runs on the control plane and edits the workspace remotely.',
+  alsoReadyWith: ['GEMINI_API_KEY', 'OPENAI_BASE_URL'],
+  create: async (s) => (await import('@ai-sdk/harness-pi')).createPi(s as any),
 });
 
 export const builtinHarnesses: HarnessPlugin[] = [

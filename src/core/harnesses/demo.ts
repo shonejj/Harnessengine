@@ -85,6 +85,7 @@ export const demoHarness: HarnessPlugin = {
   vendor: 'Harnessengine',
   description:
     'Scripted agent with no model calls. Runs real commands and file writes in the sandbox so the whole pipeline can be tested without API keys.',
+  tagline: 'Try the platform without any API keys. Runs a scripted walkthrough.',
   runtimeLocation: 'simulated',
   credentials: [],
   models: ['scripted'],

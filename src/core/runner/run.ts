@@ -8,9 +8,24 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { getEngine } from '../engine';
 import { projectAgentSkills } from '../skills/library';
-import type { RunEvent, RunStatus } from '../types';
+import { resolveAgentEnv } from '../settings/credentials';
+import { projectConnectorRuntime } from '../connectors/service';
+import { projectEnvironment, recordEnvironment, touchEnvironment } from '../environments';
+import { runOnNode } from '../nodes/channel';
+import type { RunEvent, RunStatus, SandboxSession } from '../types';
 import { publish } from './bus';
-import { acquireProjectSandbox } from './sandbox-pool';
+import { acquireProjectSandbox, sandboxIdFor } from './sandbox-pool';
+
+/** Clone the project's repository into a fresh workspace. */
+export async function ensureRepo(session: SandboxSession, repoUrl: string | null, env: Record<string, string>) {
+  if (!repoUrl) return;
+  const has = await session.run({ command: 'test -d .git && echo yes || true' });
+  if (has.stdout.includes('yes')) return;
+  const token = env.GITHUB_TOKEN;
+  const url = token && repoUrl.startsWith('https://github.com/') ? repoUrl.replace('https://', `https://x-access-token:${token}@`) : repoUrl;
+  const r = await session.run({ command: `git clone --depth 50 ${JSON.stringify(url)} . 2>&1 || git clone --depth 50 ${JSON.stringify(url)} repo 2>&1` });
+  if (r.exitCode !== 0) throw new Error(`Could not clone ${repoUrl}: ${r.stdout.replace(token ?? '\u0000', '***').slice(-300)}`);
+}
 
 const g = globalThis as unknown as { __heActive?: Map<string, AbortController> };
 const active = g.__heActive ?? (g.__heActive = new Map());
@@ -87,27 +102,67 @@ async function execute(
   try {
     const engine = await getEngine();
     const harness = engine.harnesses.get(project.harnessId);
-    const health = harness.status();
-    if (!health.ready) throw new Error(`${harness.name} is not configured: ${health.reason}`);
+    const connectors = await projectConnectorRuntime(project.id);
+    const env = { ...(await resolveAgentEnv(project.harnessId, project.modelProviderId)), ...connectors.env };
+    const health = harness.status(env);
+    if (!health.ready) throw new Error(`${harness.name} is not set up yet: ${health.reason}`);
     const skills = await projectAgentSkills(project.id);
+    const plugin = engine.sandboxes.get(project.sandboxProvider);
+    const saveResumeState = async (state: unknown) => {
+      await db.update(schema.projects).set({ resumeState: state as object }).where(eq(schema.projects.id, project.id));
+    };
 
-    await setStatus('queued', `${harness.name} · ${project.sandboxProvider} sandbox · ${skills.length} skills`);
+    const where = plugin.kind === 'server' ? 'your server' : plugin.name;
+    await setStatus(
+      'queued',
+      `${harness.name} on ${where} · ${skills.length} skills · ${Object.keys(connectors.mcpServers).length} connectors`,
+    );
 
-    const stream = harness.run({
+    // Projects on a self-hosted server (or an EC2 VM running our agent) run the
+    // agent *on* that machine; everything else runs here against the sandbox.
+    let existingEnv = await projectEnvironment(project.id);
+    if (plugin.id === 'aws' && !existingEnv) {
+      await persist({ type: 'log', level: 'info', message: 'Launching an EC2 VM and installing the agent (1–3 minutes)…' });
+      await acquireProjectSandbox(project, { abortSignal: controller.signal });
+      existingEnv = await projectEnvironment(project.id);
+    }
+    const nodeId = plugin.kind === 'server' ? project.nodeId : existingEnv?.nodeId;
+    const payload = {
       projectId: project.id,
       runId: run.id,
-      sessionId: project.id,
+      workspace: sandboxIdFor(project),
+      harnessId: project.harnessId,
       prompt: run.prompt,
       model: project.model ?? harness.defaultModel,
       instructions: project.instructions ?? undefined,
       skills,
+      env,
+      mcpServers: connectors.mcpServers,
+      repoUrl: project.repoUrl,
       resumeState: project.resumeState ?? undefined,
-      acquireSandbox: (opts) => acquireProjectSandbox(project, { ...opts, abortSignal: controller.signal }),
-      saveResumeState: async (state) => {
-        await db.update(schema.projects).set({ resumeState: state as object }).where(eq(schema.projects.id, project.id));
-      },
-      abortSignal: controller.signal,
-    });
+    };
+
+    let stream: AsyncIterable<RunEvent>;
+    if (nodeId) {
+      if (!project.sandboxRef) {
+        const ref = `${nodeId}/${payload.workspace}`;
+        await db.update(schema.projects).set({ sandboxRef: ref }).where(eq(schema.projects.id, project.id));
+        await recordEnvironment({ projectId: project.id, provider: project.sandboxProvider, externalId: ref, nodeId });
+      } else await touchEnvironment(project.id);
+      stream = runOnNode(nodeId, payload, controller.signal, saveResumeState);
+    } else {
+      stream = harness.run({
+        ...payload,
+        sessionId: project.id,
+        acquireSandbox: async (opts) => {
+          const session = await acquireProjectSandbox(project, { ...opts, abortSignal: controller.signal });
+          await ensureRepo(session, project.repoUrl, env);
+          return session;
+        },
+        saveResumeState,
+        abortSignal: controller.signal,
+      });
+    }
 
     let lastFlush = Date.now();
     for await (const event of stream) {

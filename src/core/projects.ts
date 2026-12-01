@@ -2,6 +2,8 @@ import { desc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { getEngine } from './engine';
 import { setProjectSkills, skillIdsByName } from './skills/library';
+import { setProjectConnectors } from './connectors/service';
+import { agentStatuses, sandboxConfig } from './settings/credentials';
 import { releaseProjectSandbox } from './runner/sandbox-pool';
 
 export type PublicProject = Omit<typeof schema.projects.$inferSelect, 'resumeState'> & {
@@ -29,6 +31,11 @@ export async function listProjects() {
 export async function getProject(id: string) {
   const project = await db.query.projects.findFirst({ where: eq(schema.projects.id, id) });
   if (!project) return null;
+  const connectorRows = await db
+    .select({ c: schema.connectors })
+    .from(schema.projectConnectors)
+    .innerJoin(schema.connectors, eq(schema.projectConnectors.connectorId, schema.connectors.id))
+    .where(eq(schema.projectConnectors.projectId, id));
   const skills = await db
     .select({ s: schema.skills })
     .from(schema.projectSkills)
@@ -43,6 +50,7 @@ export async function getProject(id: string) {
     project: toPublic(project),
     skills: skills.map(({ s }) => ({ id: s.id, name: s.name, description: s.description, repo: s.repo, tags: s.tags })),
     runs,
+    connectors: connectorRows.map(({ c }) => ({ id: c.id, name: c.name, template: c.template, status: c.status })),
   };
 }
 
@@ -54,6 +62,10 @@ export interface CreateProjectInput {
   model?: string;
   instructions?: string;
   skills?: string[];
+  connectors?: string[];
+  nodeId?: string;
+  modelProviderId?: string;
+  repoUrl?: string;
 }
 
 export async function createProject(input: CreateProjectInput) {
@@ -71,9 +83,13 @@ export async function createProject(input: CreateProjectInput) {
       sandboxProvider,
       model: input.model || null,
       instructions: input.instructions || null,
+      nodeId: input.nodeId || null,
+      modelProviderId: input.modelProviderId || null,
+      repoUrl: input.repoUrl || null,
     })
     .returning();
   await setProjectSkills(project.id, await skillIdsByName(input.skills ?? engine.defaults.skills));
+  if (input.connectors?.length) await setProjectConnectors(project.id, input.connectors);
   return toPublic(project);
 }
 
@@ -90,11 +106,13 @@ export async function updateProject(id: string, patch: Partial<CreateProjectInpu
     values.resumeState = null; // resume state is harness-specific
   }
   await db.update(schema.projects).set(values).where(eq(schema.projects.id, id));
+  if (patch.modelProviderId !== undefined) await db.update(schema.projects).set({ modelProviderId: patch.modelProviderId || null }).where(eq(schema.projects.id, id));
   if (patch.skills) await setProjectSkills(id, await skillIdsByName(patch.skills));
+  if (patch.connectors) await setProjectConnectors(id, patch.connectors);
 }
 
 export async function deleteProject(id: string) {
-  await releaseProjectSandbox(id, 'destroy').catch(() => {});
+  await releaseProjectSandbox(id, 'forget').catch(() => {});
   await db.delete(schema.projects).where(eq(schema.projects.id, id));
 }
 
@@ -108,10 +126,24 @@ export async function projectEvents(projectId: string, afterId = 0, limit = 2000
 
 export async function registrySnapshot() {
   const engine = await getEngine();
+  const statuses = await agentStatuses();
+  const sandboxes = await Promise.all(
+    engine.sandboxes.list().map(async ({ create, resume, status, lifecycle, ...s }) => ({
+      ...s,
+      status: status(await sandboxConfig(s.id)),
+      lifecycle: {
+        stop: !!lifecycle?.stop,
+        start: !!lifecycle?.start,
+        snapshot: !!lifecycle?.snapshot,
+        restore: !!lifecycle?.restore,
+        destroy: !!lifecycle?.destroy,
+      },
+    })),
+  );
   return {
     defaults: engine.defaults,
-    harnesses: engine.harnesses.list().map(({ run, status, ...h }) => ({ ...h, status: status() })),
-    sandboxes: engine.sandboxes.list().map(({ create, resume, status, ...s }) => ({ ...s, status: status() })),
+    harnesses: engine.harnesses.list().map(({ run, status, ...h }) => ({ ...h, status: statuses[h.id] })),
+    sandboxes,
     skillSources: engine.skillSources.list().map(({ search, resolve, ...s }) => s),
   };
 }

@@ -8,17 +8,14 @@
  * adapter can run inside it unchanged. Bridge ports are reached through the
  * Worker, which proxies HTTP and WebSocket traffic into the container.
  */
-import type { SandboxAcquireOptions, SandboxPlugin, SandboxSession } from '../types';
-import { hasEnv } from '../env';
+import type { SandboxAcquireOptions, SandboxConfig, SandboxPlugin, SandboxSession } from '../types';
 
 type Config = { baseUrl: string; token: string };
 
-function config(): Config {
-  const baseUrl = process.env.CLOUDFLARE_SANDBOX_URL?.replace(/\/$/, '');
-  const token = process.env.CLOUDFLARE_SANDBOX_TOKEN;
-  if (!baseUrl || !token) {
-    throw new Error('Cloudflare sandbox is not configured: set CLOUDFLARE_SANDBOX_URL and CLOUDFLARE_SANDBOX_TOKEN');
-  }
+function config(c: SandboxConfig): Config {
+  const baseUrl = c.url?.replace(/\/$/, '');
+  const token = c.token;
+  if (!baseUrl || !token) throw new Error('Cloudflare is not set up yet: add the gateway URL and token in Environments → Providers');
   return { baseUrl, token };
 }
 
@@ -248,18 +245,21 @@ function createSession(
 
 export const cloudflareSandbox: SandboxPlugin = {
   id: 'cloudflare',
-  name: 'Cloudflare microVM',
+  name: 'Cloudflare',
+  tagline: 'Tiny VMs on Cloudflare’s network. Boot in seconds, sleep when idle.',
   description:
-    'One Cloudflare Container (lightweight VM behind a Durable Object) per project session, with harness CLIs preinstalled. Scales to zero when idle.',
+    'One Cloudflare Container (lightweight VM behind a Durable Object) per project session, with agent CLIs preinstalled. Deploy infra/cloudflare once, then paste its URL and token here.',
   kind: 'microvm',
-  isolation: 'VM per session',
-  status() {
-    return hasEnv('CLOUDFLARE_SANDBOX_URL') && hasEnv('CLOUDFLARE_SANDBOX_TOKEN')
-      ? { ready: true }
-      : { ready: false, reason: 'Deploy infra/cloudflare and set CLOUDFLARE_SANDBOX_URL + CLOUDFLARE_SANDBOX_TOKEN' };
+  isolation: 'VM per project',
+  fields: [
+    { name: 'url', label: 'Gateway URL', placeholder: 'https://harnessengine-sandbox.<you>.workers.dev', env: 'CLOUDFLARE_SANDBOX_URL' },
+    { name: 'token', label: 'Gateway token', secret: true, env: 'CLOUDFLARE_SANDBOX_TOKEN', help: 'The GATEWAY_TOKEN secret you set with wrangler.' },
+  ],
+  status(c) {
+    return c.url && c.token ? { ready: true } : { ready: false, reason: 'Add the gateway URL and token' };
   },
-  async create(options: SandboxAcquireOptions) {
-    const client = new CloudflareSandboxClient(config(), options.sandboxId);
+  async create(options: SandboxAcquireOptions, c) {
+    const client = new CloudflareSandboxClient(config(c), options.sandboxId);
     const info = await client.json<{ cwd: string; ports: number[]; created: boolean }>('', {
       method: 'PUT',
       body: JSON.stringify({ env: options.env ?? {}, ports: options.ports ?? [] }),
@@ -271,9 +271,26 @@ export const cloudflareSandbox: SandboxPlugin = {
     }
     return session;
   },
-  async resume({ sandboxId }) {
-    const client = new CloudflareSandboxClient(config(), sandboxId);
+  async resume({ sandboxId }, c) {
+    const client = new CloudflareSandboxClient(config(c), sandboxId);
     const info = await client.json<{ cwd: string; ports: number[] }>('', { method: 'GET' });
     return createSession(client, info);
+  },
+  lifecycle: {
+    async stop(id, c) {
+      await new CloudflareSandboxClient(config(c), id).json('/stop', { method: 'POST' });
+    },
+    async start(id, c) {
+      await new CloudflareSandboxClient(config(c), id).json('', { method: 'PUT', body: '{}' });
+    },
+    async snapshot(id, c, name) {
+      return new CloudflareSandboxClient(config(c), id).json('/snapshots', { method: 'POST', body: JSON.stringify({ name }) });
+    },
+    async restore(id, c, snapshotId) {
+      await new CloudflareSandboxClient(config(c), id).json('/restore', { method: 'POST', body: JSON.stringify({ snapshotId }) });
+    },
+    async destroy(id, c) {
+      await new CloudflareSandboxClient(config(c), id).call('', { method: 'DELETE' });
+    },
   },
 };

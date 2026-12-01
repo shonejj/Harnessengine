@@ -96,6 +96,8 @@ export interface SandboxAcquireOptions {
   template?: HarnessV1SandboxTemplate;
   /** Extra env for every process in the sandbox. */
   env?: Record<string, string>;
+  /** Self-hosted server to place the workspace on (server providers only). */
+  nodeId?: string;
   abortSignal?: AbortSignal;
 }
 
@@ -104,16 +106,60 @@ export interface PluginStatus {
   reason?: string;
 }
 
+/** A configuration field rendered in the UI (secret fields are encrypted). */
+export interface ConfigField {
+  name: string;
+  label: string;
+  secret?: boolean;
+  optional?: boolean;
+  placeholder?: string;
+  help?: string;
+  /** Environment variable used as a fallback when the field is not saved. */
+  env?: string;
+}
+
+export type SandboxConfig = Record<string, string>;
+
+export interface SnapshotInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  size?: number;
+}
+
+export interface EnvironmentMetrics {
+  cpuLoad?: number;
+  cpus?: number;
+  memUsedMb?: number;
+  memTotalMb?: number;
+  diskUsedMb?: number;
+  diskTotalMb?: number;
+  uptimeSec?: number;
+}
+
+/** Lifecycle operations on a sandbox by its provider id (externalId). */
+export interface SandboxLifecycle {
+  stop?(externalId: string, config: SandboxConfig): Promise<void>;
+  start?(externalId: string, config: SandboxConfig): Promise<void>;
+  snapshot?(externalId: string, config: SandboxConfig, name: string): Promise<SnapshotInfo>;
+  restore?(externalId: string, config: SandboxConfig, snapshotId: string): Promise<void>;
+  destroy?(externalId: string, config: SandboxConfig): Promise<void>;
+}
+
 export interface SandboxPlugin {
   id: string;
   name: string;
+  /** Plain-language one-liner for the UI. */
+  tagline: string;
   description: string;
-  kind: 'microvm' | 'container' | 'host';
+  kind: 'microvm' | 'container' | 'host' | 'server';
   /** Short human label of the isolation boundary. */
   isolation: string;
-  status(): PluginStatus;
-  create(options: SandboxAcquireOptions): Promise<SandboxSession>;
-  resume?(options: { sandboxId: string; abortSignal?: AbortSignal }): Promise<SandboxSession>;
+  fields: ConfigField[];
+  status(config: SandboxConfig): PluginStatus;
+  create(options: SandboxAcquireOptions, config: SandboxConfig): Promise<SandboxSession>;
+  resume?(options: { sandboxId: string; abortSignal?: AbortSignal }, config: SandboxConfig): Promise<SandboxSession>;
+  lifecycle?: SandboxLifecycle;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -127,6 +173,10 @@ export interface HarnessRunContext {
   sessionId: string;
   prompt: string;
   model?: string;
+  /** Credentials and model-provider settings resolved for this agent. */
+  env: Record<string, string>;
+  /** MCP servers from the project's connectors (Claude Code config format). */
+  mcpServers: Record<string, McpServerConfig>;
   instructions?: string;
   skills: AgentSkill[];
   /** Ask the selected SandboxPlugin for this project's sandbox. */
@@ -136,6 +186,10 @@ export interface HarnessRunContext {
   saveResumeState(state: unknown): Promise<void>;
   abortSignal: AbortSignal;
 }
+
+export type McpServerConfig =
+  | { type: 'http'; url: string; headers?: Record<string, string> }
+  | { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> };
 
 export interface HarnessCapabilities {
   customTools: boolean;
@@ -161,6 +215,9 @@ export interface HarnessPlugin {
   models: string[];
   defaultModel?: string;
   capabilities: HarnessCapabilities;
-  status(): PluginStatus;
+  /** Plain-language one-liner for the UI. */
+  tagline: string;
+  /** Readiness given the credentials resolved for this agent. */
+  status(env: Record<string, string>): PluginStatus;
   run(ctx: HarnessRunContext): AsyncIterable<RunEvent>;
 }

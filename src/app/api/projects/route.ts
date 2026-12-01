@@ -17,6 +17,10 @@ const Body = z.object({
   model: z.string().optional(),
   instructions: z.string().max(20000).optional(),
   skills: z.array(z.string()).optional(),
+  connectors: z.array(z.string()).optional(),
+  nodeId: z.string().uuid().optional(),
+  modelProviderId: z.string().uuid().optional(),
+  repoUrl: z.string().url().optional(),
   prompt: z.string().max(20000).optional(),
 });
 

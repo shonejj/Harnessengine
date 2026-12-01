@@ -6,30 +6,42 @@
  */
 import type { HarnessV1 } from '@ai-sdk/harness';
 import type { HarnessPlugin, HarnessRunContext, RunEvent } from '../types';
-import { anyEnv } from '../env';
+import { mcpFormats } from './mcp-format';
 
 /** Port the in-sandbox bridge listens on (exposed by the sandbox plugin). */
 export const BRIDGE_PORT = 4000;
 
+export interface AdapterSettings {
+  /** Explicit credentials (HarnessV1AuthenticationEnvironment) or 'auto'. */
+  auth: Record<string, string> | 'auto';
+  mcpServers?: Record<string, unknown>;
+}
+
 type Metadata = Omit<HarnessPlugin, 'run' | 'status'> & {
-  /** Lazily import the adapter so unused harnesses cost nothing. */
-  load: () => Promise<HarnessV1<any>>;
+  /** Lazily import and configure the adapter so unused harnesses cost nothing. */
+  create: (settings: AdapterSettings) => Promise<HarnessV1<any>>;
+  /** Env vars that, when present, also mean the agent can authenticate. */
+  alsoReadyWith?: string[];
   /** Harness-specific options passed as `harnessOptions[id]`. */
   harnessOptions?: Record<string, unknown>;
 };
 
 export function defineAiSdkHarness(meta: Metadata): HarnessPlugin {
-  const { load, harnessOptions, ...info } = meta;
+  const { create, harnessOptions, alsoReadyWith = [], ...info } = meta;
   return {
     ...info,
-    status() {
-      const found = anyEnv(info.credentials);
-      return found
-        ? { ready: true }
-        : { ready: false, reason: `Set one of: ${info.credentials.join(', ')}` };
+    status(env) {
+      const found = [...info.credentials, ...alsoReadyWith].some((k) => env[k]);
+      return found ? { ready: true } : { ready: false, reason: 'Add an API key or model provider in Settings' };
     },
     async *run(ctx) {
-      yield* runWithHarnessAgent(ctx, await load(), info.id, harnessOptions);
+      const harness = await create({
+        auth: Object.keys(ctx.env).length ? ctx.env : 'auto',
+        mcpServers: Object.keys(ctx.mcpServers).length
+          ? (mcpFormats[info.id] ?? ((x) => x))(ctx.mcpServers)
+          : undefined,
+      });
+      yield* runWithHarnessAgent(ctx, harness, info.id, harnessOptions);
     },
   };
 }

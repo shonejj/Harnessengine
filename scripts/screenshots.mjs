@@ -1,6 +1,7 @@
-// Drives the running app end to end and captures screenshots into docs/screenshots.
-// Usage: node scripts/screenshots.mjs [baseUrl]
+// Captures screenshots of every page into docs/screenshots.
+// Usage: node scripts/screenshots.mjs [baseUrl]   (app must be running with some data)
 import { createRequire } from 'node:module';
+
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_PATH ?? 'playwright');
 
@@ -8,41 +9,67 @@ const base = process.argv[2] ?? 'http://localhost:3000';
 const out = new URL('../docs/screenshots/', import.meta.url).pathname;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+const shot = async (name, opts = {}) => {
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: out + name, ...opts });
+  console.log('saved', name);
+};
 
-// 1. Create a project through the UI.
+const projects = await (await fetch(`${base}/api/projects`)).json();
+const byName = (n) => projects.find((p) => p.name === n);
+
 await page.goto(base);
-await page.fill('input[placeholder="acme-landing"]', 'waitlist-landing');
-await page.fill('textarea', 'Build a landing page UI for a minimal todo app with a waitlist form');
-await page.waitForSelector('text=apply skill-finder picks');
-await page.screenshot({ path: out + '01-new-project.png' });
-await page.click('text=apply skill-finder picks');
-await page.click('button:has-text("Create & run")');
+await shot('01-projects.png');
 
-// 2. Watch the run stream in the project workspace.
-await page.waitForURL(/\/projects\//);
-await page.waitForSelector('text=completed', { timeout: 60_000 });
-await page.waitForTimeout(800);
-const file = page.locator('aside button', { hasText: 'index.html' }).first();
-if (await file.count()) await file.click();
-await page.waitForTimeout(500);
-await page.screenshot({ path: out + '02-project-session.png' });
+await page.goto(`${base}/projects/new`);
+await page.fill('#task', 'Build a landing page UI for our invoicing product with pricing and a waitlist form');
+await page.fill('#name', 'Invoicing launch page');
+await page.waitForTimeout(1200);
+await shot('02-new-project.png', { fullPage: true });
 
-// 3. Follow-up turn in the same sandbox.
-await page.fill('textarea', 'Add a short README for the project');
-await page.click('button:has-text("Send")');
-await page.waitForFunction(() => document.querySelectorAll('.rounded-br-sm').length >= 2);
-await page.waitForFunction(() => [...document.querySelectorAll('span')].filter((s) => s.textContent?.trim() === 'completed').length >= 2, null, { timeout: 60_000 });
-await page.waitForTimeout(500);
+const git = byName('Acme pricing page');
+if (git) {
+  await page.goto(`${base}/projects/${git.id}`);
+  await page.waitForSelector('text=Loaded');
+  await page.locator('button:has-text("Ran a command")').first().click();
+  await shot('03-conversation.png');
+  await page.goto(`${base}/projects/${git.id}?tab=files`);
+  await page.waitForSelector('text=Pricing.tsx');
+  await page.locator('text=Pricing.tsx').first().click();
+  await page.waitForSelector('text=formatPrice');
+  await shot('04-files.png');
+}
 
-// 4. Dashboard, skill finder, registry.
-await page.goto(base);
-await page.screenshot({ path: out + '03-dashboard.png' });
-await page.goto(base + '/skills');
-await page.fill('input[placeholder^="Search skills"]', 'design');
-await page.waitForTimeout(2500);
-await page.screenshot({ path: out + '04-skill-finder.png' });
-await page.goto(base + '/registry');
-await page.screenshot({ path: out + '05-registry.png', fullPage: true });
+const srv = byName('Billing portal refresh');
+if (srv) {
+  await page.goto(`${base}/projects/${srv.id}?tab=environment`);
+  await shot('05-project-environment.png');
+}
+
+await page.goto(`${base}/environments`);
+await shot('06-environments.png', { fullPage: true });
+await page.goto(`${base}/environments?tab=providers`);
+await shot('07-environment-providers.png', { fullPage: true });
+
+await page.goto(`${base}/servers`);
+await page.fill('#srv', 'prod-worker-2');
+await page.click('button:has-text("Generate install command")');
+await page.waitForSelector('text=Run this on your server');
+await shot('08-servers.png', { fullPage: true });
+
+await page.goto(`${base}/connectors`);
+await shot('09-connectors.png', { fullPage: true });
+
+await page.goto(`${base}/settings`);
+await shot('10-settings-models.png', { fullPage: true });
+await page.goto(`${base}/settings?tab=agents`);
+await shot('11-settings-agents.png', { fullPage: true });
+
+await page.goto(`${base}/skills`);
+await page.waitForSelector('text=Your library');
+await shot('12-skills.png');
+
+await page.goto(`${base}/agents`);
+await shot('13-agents.png', { fullPage: true });
 
 await browser.close();
-console.log('saved to', out);

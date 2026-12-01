@@ -1,68 +1,88 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getProject, registrySnapshot } from '@/core/projects';
-import { Workspace } from '@/components/workspace';
-import { StatusPill } from '@/components/ui';
+import { environmentEvents, lifecycleSupport, projectEnvironment, refreshMetrics } from '@/core/environments';
+import { listInstalledSkills } from '@/core/skills/library';
+import { listConnectors } from '@/core/connectors/service';
+import { listModelProviders } from '@/core/settings/credentials';
+import { listNodes } from '@/core/nodes/service';
+import { ProjectWorkspace } from '@/components/app/project-workspace';
+import { ProviderMark, StatusPill } from '@/components/app/common';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { id } = await params;
-  const [data, registry] = await Promise.all([getProject(id), registrySnapshot()]);
+  const { tab } = await searchParams;
+  await refreshMetrics().catch(() => {});
+  const [data, registry, env, skills, connectors, providers, nodes] = await Promise.all([
+    getProject(id),
+    registrySnapshot(),
+    projectEnvironment(id),
+    listInstalledSkills(),
+    listConnectors(),
+    listModelProviders(),
+    listNodes(),
+  ]);
   if (!data) notFound();
-  const { project, skills, runs } = data;
-  const harness = registry.harnesses.find((h) => h.id === project.harnessId);
-  const sandbox = registry.sandboxes.find((s) => s.id === project.sandboxProvider);
+  const { project } = data;
+  const agent = registry.harnesses.find((h) => h.id === project.harnessId);
+  const place = registry.sandboxes.find((s) => s.id === project.sandboxProvider);
+  const node = nodes.find((n) => n.id === project.nodeId);
 
   return (
-    <div className="flex h-screen flex-col px-6 py-5">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="flex h-screen flex-col px-8 pt-6 pb-6">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-mute">
-            <Link href="/" className="hover:text-fg">Projects</Link>
-            <span>/</span>
-            <span className="font-mono">{project.id.slice(0, 8)}</span>
+          <div className="text-sm text-muted-foreground">
+            <Link href="/" className="hover:text-foreground">Projects</Link> / {project.name}
           </div>
           <div className="mt-1 flex items-center gap-3">
-            <h1 className="truncate text-xl font-semibold tracking-tight">{project.name}</h1>
+            <h1 className="truncate text-2xl font-semibold tracking-tight">{project.name}</h1>
             <StatusPill status={project.status} />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="chip" title={harness?.description}>
-            ⌘ {harness?.name ?? project.harnessId}
-            <span className="text-mute">· {project.model ?? harness?.defaultModel ?? 'default'}</span>
-          </span>
-          <span className="chip" title={sandbox?.description}>
-            ▣ {sandbox?.name ?? project.sandboxProvider}
-            <span className="text-mute">· {sandbox?.isolation}</span>
-          </span>
-          {project.sandboxRef && <span className="chip font-mono">{project.sandboxRef.slice(0, 15)}</span>}
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 shadow-xs">
+            <ProviderMark id={project.harnessId} className="size-8" />
+            <div className="text-sm leading-tight">
+              <div className="text-xs text-muted-foreground">Agent</div>
+              <div className="font-medium">{agent?.name}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 shadow-xs">
+            <ProviderMark id={project.sandboxProvider} className="size-8" />
+            <div className="text-sm leading-tight">
+              <div className="text-xs text-muted-foreground">Runs on</div>
+              <div className="font-medium">{node ? node.name : place?.name}</div>
+            </div>
+          </div>
         </div>
       </header>
 
-      <div className="mb-4 flex flex-wrap items-center gap-1.5">
-        <span className="label mr-1">Skills</span>
-        {skills.map((s) => (
-          <span key={s.id} className="chip" title={s.description}>
-            <span className="text-accent-2">✦</span>
-            {s.name}
-            {s.repo && <span className="text-mute">· {s.repo.split('/')[0]}</span>}
-          </span>
-        ))}
-        {!skills.length && <span className="text-xs text-mute">none</span>}
-      </div>
-
-      <Workspace
-        projectId={project.id}
-        initialStatus={project.status}
-        initialRuns={runs.map((r) => ({
-          id: r.id,
-          prompt: r.prompt,
-          status: r.status,
-          harnessId: r.harnessId,
-          startedAt: r.startedAt.toISOString(),
-        }))}
+      <ProjectWorkspace
+        initialTab={tab ?? 'conversation'}
+        project={{
+          id: project.id,
+          name: project.name,
+          status: project.status,
+          harnessId: project.harnessId,
+          model: project.model,
+          instructions: project.instructions,
+          modelProviderId: project.modelProviderId,
+          repoUrl: project.repoUrl,
+        }}
+        runs={data.runs.map((r) => ({ id: r.id, prompt: r.prompt, status: r.status, startedAt: r.startedAt.toISOString() }))}
+        env={env ? { ...env, projectName: project.name } : null}
+        envEvents={env ? (await environmentEvents(env.id, 20)).map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })) : []}
+        lifecycle={await lifecycleSupport(project.sandboxProvider)}
+        providerName={node ? `${node.name} (your server)` : place?.name ?? project.sandboxProvider}
+        agents={registry.harnesses.map((h) => ({ id: h.id, name: h.name, ready: h.status.ready, models: h.models }))}
+        skills={skills.map((s) => ({ id: s.id, name: s.name, description: s.description }))}
+        selectedSkills={data.skills.map((s) => s.name)}
+        connectors={connectors.map((c) => ({ id: c.id, name: c.name }))}
+        selectedConnectors={data.connectors.map((c) => c.id)}
+        providers={providers.map((p) => ({ id: p.id, name: p.name }))}
       />
     </div>
   );

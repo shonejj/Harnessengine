@@ -11,6 +11,8 @@
  *   GET    /v1/sandboxes/:id                 describe (resume)
  *   DELETE /v1/sandboxes/:id                 destroy VM
  *   POST   /v1/sandboxes/:id/stop            stop VM
+ *   POST   /v1/sandboxes/:id/snapshots       { name } – snapshot the whole container disk
+ *   POST   /v1/sandboxes/:id/restore         { snapshotId } – reboot the VM from a snapshot
  *   POST   /v1/sandboxes/:id/exec            run to completion          → { exitCode, stdout, stderr }
  *   POST   /v1/sandboxes/:id/spawn           stream NDJSON {s,d} … {exit}
  *   GET|PUT|DELETE /v1/sandboxes/:id/files?path=
@@ -48,7 +50,14 @@ export class Sandbox extends DurableObject<Env> {
     if (c.running) return false;
     const env = ((await this.ctx.storage.get<Record<string, string>>('env')) ?? {}) as Record<string, string>;
     const image = c.images.sandbox ?? Object.values(c.images)[0];
-    c.start({ image, enableInternet: true, env: { ...env, HOME: '/home/agent' } });
+    const restoreFrom = await this.ctx.storage.get<string>('restoreFrom');
+    const base = { enableInternet: true, env: { ...env, HOME: '/home/agent' } };
+    if (restoreFrom) {
+      c.start({ ...base, containerSnapshot: { id: restoreFrom } });
+      await this.ctx.storage.delete('restoreFrom');
+    } else {
+      c.start({ ...base, image });
+    }
     await c.setInactivityTimeout(Number(this.env.IDLE_MINUTES ?? 20) * 60_000);
     // Wait for the init process to accept exec.
     for (let i = 0; i < 50; i++) {
@@ -101,6 +110,22 @@ export class Sandbox extends DurableObject<Env> {
           if (this.container.running) await this.container.destroy();
           return json({ ok: true });
 
+        case 'POST snapshots': {
+          const { name } = (await request.json().catch(() => ({}))) as { name?: string };
+          await this.ensureRunning();
+          const snap = await this.container.snapshotContainer({ name });
+          const info = { id: snap.id, name: snap.name ?? name ?? snap.id, size: snap.size, createdAt: new Date().toISOString() };
+          const list = (await this.ctx.storage.get<typeof info[]>('snapshots')) ?? [];
+          await this.ctx.storage.put('snapshots', [...list, info]);
+          return json(info);
+        }
+        case 'POST restore': {
+          const { snapshotId } = (await request.json()) as { snapshotId: string };
+          if (this.container.running) await this.container.destroy();
+          await this.ctx.storage.put('restoreFrom', snapshotId);
+          await this.ensureRunning();
+          return json({ ok: true });
+        }
         case 'POST exec': {
           const { command, cwd, env } = (await request.json()) as { command: string; cwd?: string; env?: Record<string, string> };
           return json(await this.exec(command, cwd, env));

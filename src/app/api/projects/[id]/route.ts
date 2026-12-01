@@ -17,6 +17,8 @@ const Patch = z.object({
   model: z.string().optional(),
   instructions: z.string().optional(),
   skills: z.array(z.string()).optional(),
+  connectors: z.array(z.string()).optional(),
+  modelProviderId: z.string().optional(),
 });
 
 export async function PATCH(req: Request, { params }: Ctx) {

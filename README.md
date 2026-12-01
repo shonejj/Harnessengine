@@ -1,103 +1,152 @@
 # Harnessengine
 
-A web UI on top of agent harnesses. Each project is a **session** with its own **sandbox (microVM)**, its own **harness** (Claude Code, Codex, GitHub Copilot, OpenCode, Pi, …) and its own set of **skills** (Superpowers, Karpathy, Ponytail, Caveman, Taste, …). The UI never talks to a harness directly. It goes through three plugin registries, so adding a new harness, sandbox or skill source is one file plus one line of config.
+Run AI coding agents (Claude Code, Codex, GitHub Copilot, OpenCode, Pi and others) in isolated environments, either in the cloud or on your own servers, and manage everything from one dashboard.
 
-Built with Next.js 15, Postgres (Drizzle), and the [AI SDK harness layer](https://ai-sdk.dev/docs/ai-sdk-harnesses/overview) (`HarnessAgent` with the `@ai-sdk/harness-*` adapters).
+Every project gets:
 
-![Project session](docs/screenshots/02-project-session.png)
+- **its own environment**: a tiny VM (Cloudflare, E2B, Vercel Sandbox, Amazon EC2), a workspace on one of **your own servers**, or a folder on this machine;
+- **an agent** of your choice, connected to any **model provider**, including your own OpenAI- or Anthropic-compatible gateway;
+- **skills** (Superpowers, Karpathy guidelines, Ponytail, Caveman, Taste, …), picked for you from the task description;
+- **connectors** (GitHub, Linear, Notion, Sentry, Supabase, Postgres, a browser, or any MCP server).
+
+Built with Next.js 15, Postgres (Drizzle), the [Vercel AI SDK harness layer](https://ai-sdk.dev/docs/ai-sdk-harnesses/overview) (`HarnessAgent` + `@ai-sdk/harness-*` adapters), and [AI Elements](https://github.com/vercel/ai-elements) for the agent UI.
+
+![Projects](docs/screenshots/01-projects.png)
+
+## What's in the dashboard
+
+| Page | What it does |
+| --- | --- |
+| **Projects** | Every project with its agent, where it runs, its status and recent tasks. |
+| **New project** | Describe the task, optionally start from a git repository, pick an agent, an environment, skills (suggested from your task text) and connectors. |
+| **Project › Conversation** | Live agent output rendered with AI Elements (messages, reasoning, tool calls, task lists). Runs continue on the server if the browser closes and replay on reload. |
+| **Project › Files** | Working-tree file manager: the git working tree (tracked plus untracked, not ignored) with A/M/D badges and branch, syntax-highlighted preview, download, upload and delete. |
+| **Project › Environment** | Health of this project's environment (CPU, memory, disk, uptime) with stop/start, snapshot, restore and delete, plus an activity log. |
+| **Environments** | Monitoring across all providers, provider setup (keys stored encrypted) and a lifecycle audit log. |
+| **Your servers** | Bring your own VPS or staging server: generate a one-line install command, then watch the server's health, the tools it has installed and its running tasks. |
+| **Connectors** | A catalog of MCP connectors plus custom HTTP/command MCP servers. **Test** connects and lists the server's tools. |
+| **Skills** | Skill finder across the curated catalog and live GitHub search; add skills to your library. |
+| **Agents** | Every agent, what it supports, and which model providers it can use. |
+| **Settings** | Model providers (Anthropic, OpenAI, Gemini, AI Gateway, OpenRouter, Bedrock, Azure, custom OpenAI- or Anthropic-compatible), agent account tokens and general settings. |
 
 ## Architecture
 
 ```
- Browser ──► Next.js UI + API routes
-               │
-               ├── core/engine ── Registry<HarnessPlugin>   claude-code · codex · github-copilot · opencode · pi · demo
-               │                 Registry<SandboxPlugin>   cloudflare (microVM) · vercel (Firecracker) · local
-               │                 Registry<SkillSource>     curated · github
-               │
-               ├── core/runner ── project → sandbox pool (1 VM per project session)
-               │                          → HarnessAgent(harness, skills, instructions)
-               │                          → normalized RunEvents → Postgres run_events + live SSE
-               │
-               └── Postgres ──── projects · skills · project_skills · runs · run_events
-
- Cloudflare Worker (infra/cloudflare) ──► Durable Object "Sandbox" ──► Container VM per project
-     HTTP: exec / spawn / files / ports (+ WebSocket proxy for harness bridges)
+                         ┌──────────────── Harnessengine control plane (Next.js + Postgres) ─────────────────┐
+ Browser ── AI Elements ─┤  core/engine  Registry<HarnessPlugin>  claude-code · codex · copilot · opencode · pi │
+ AG-UI clients ──────────┤               Registry<SandboxPlugin>  cloudflare · e2b · vercel · aws · server · local
+                         │               Registry<SkillSource>    curated · github                              │
+                         │  core/runner  project → credentials + connectors → environment → HarnessAgent       │
+                         │               → normalized RunEvents → Postgres + live SSE / AG-UI                   │
+                         │  core/nodes   command channel for your servers (long-poll, outbound HTTPS only)      │
+                         └───────────────────────────────────────────────────────────────────────────────────────┘
+        │ HTTP + WS bridge                       │ AI SDK sandbox adapters            │ outbound long-poll
+ Cloudflare Worker → Container VM        E2B / Vercel microVMs                 harnessengine-agent on your server / EC2
 ```
 
-* **Harnesses** (`src/core/harnesses`): each adapter-backed harness is metadata plus a lazy `import()` of its `@ai-sdk/harness-*` package. `ai-sdk.ts` is the only code that talks to `HarnessAgent`. It gets the sandbox template, acquires the project's sandbox, mounts skills, streams the turn and saves the resume state for the next turn.
-* **Sandboxes** (`src/core/sandboxes`): every provider returns an AI SDK `HarnessV1NetworkSandboxSession`, so any harness runs in any sandbox.
-  * `cloudflare`: a host-side client for the gateway Worker in `infra/cloudflare`. Each project session gets one Cloudflare Container (a lightweight VM behind a Durable Object) with the harness CLIs preinstalled. It stops itself when idle. Bridge ports are proxied through the Worker, WebSockets included.
-  * `vercel`: Firecracker microVMs via `@ai-sdk/sandbox-vercel`.
-  * `local`: a directory per project under `.data/workspaces`. No isolation; for development only.
-* **Skills** (`src/core/skills`): the **skill finder** sends a query to every registered `SkillSource` and merges the results. It also recommends skills from the task prompt as you type it, using each catalog entry's trigger words. Installed skills are stored in Postgres and passed to `HarnessAgent({ skills })`, so the same bundle works for every harness.
-* **Demo harness**: a scripted agent that needs no API key. It exercises the real pipeline: sandbox, skill mounting, real shell commands and file writes, event log and live stream.
+### Environments and their lifecycle
 
-## Curated skills
+Every provider implements the AI SDK `HarnessV1NetworkSandboxSession` contract, so any agent runs in any environment. Each provider can also offer lifecycle operations:
 
-| Skill | Source |
-| --- | --- |
-| brainstorming, writing-plans, test-driven-development, systematic-debugging, verification-before-completion | [obra/superpowers](https://github.com/obra/superpowers) |
-| karpathy-guidelines | [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) |
-| ponytail | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
-| caveman | [JuliusBrussee/caveman](https://github.com/JuliusBrussee/caveman) |
-| design-taste-frontend (Taste) | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) |
-| frontend-design | [anthropics/skills](https://github.com/anthropics/skills) |
-| find-skills | [vercel-labs/skills](https://github.com/vercel-labs/skills) |
+| Provider | Isolation | Stop/Start | Snapshot | Restore | Delete |
+| --- | --- | --- | --- | --- | --- |
+| Cloudflare (`infra/cloudflare`) | Container VM per project | ✓ | ✓ container snapshot | ✓ | ✓ |
+| E2B (`@e2b/ai-sdk-sandbox`) | Firecracker microVM | ✓ pause/resume (memory kept) | ✓ | – | ✓ |
+| Vercel Sandbox (`@ai-sdk/sandbox-vercel`) | Firecracker microVM | ✓ | – | – | ✓ |
+| Amazon EC2 | VM in your AWS account | ✓ | ✓ AMI | – | ✓ terminate |
+| Your servers | workspace folder | – | ✓ tarball | ✓ | ✓ |
+| This machine | folder (no isolation) | – | ✓ tarball | ✓ | ✓ |
 
-Each SKILL.md is fetched live from GitHub when you install it (`npm run db:seed` installs them all). Only the SKILL.md file is fetched for now; extra reference files in a skill folder are not.
+Every environment is recorded in Postgres (`environments`, `environment_events`) with health metrics and snapshots.
+
+### Bring your own server
+
+1. **Your servers → Generate install command** creates a one-time enrollment token.
+2. Run `curl -fsSL https://<dashboard>/install.sh | sudo bash -s -- --token <TOKEN>` on the server. The script installs Node.js if needed, downloads the agent bundle (`/api/agent/bundle`) and its dependencies, and registers a systemd service. Pass `--with-clis` to also install Claude Code, Codex, Copilot and OpenCode.
+3. The agent enrolls, then **long-polls** the dashboard for commands. It only makes outbound HTTPS requests: no open ports and no VPN.
+4. Projects on that server run the agent **on the server itself**, using the same harness plugins as the control plane. Events stream back as they happen, and files, snapshots and health metrics all go through the same channel.
+
+Amazon EC2 reuses this mechanism: it launches an instance whose user-data runs the installer, and the instance enrolls itself.
+
+### Credentials and model providers
+
+API keys and tokens are encrypted with AES-256-GCM (`HE_SECRET_KEY`) and are never sent to the browser. Before each run, the agent's credentials are resolved from, in order: its account tokens, the project's model provider (or the default one), then server environment variables. They are passed to the adapter through `auth: { ENV: value }`. Custom endpoints are mapped onto each agent's native settings: `OPENAI_BASE_URL` for Codex and OpenCode, and `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` for Claude Code.
+
+### Connectors
+
+Connectors are stored once, then translated into each agent's native MCP config: Claude Code JSON, Codex `mcp_servers`, Copilot `mcp-config`, and OpenCode `remote`/`local` entries. They are passed through the adapter's `mcpServers` setting. The GitHub connector also exports `GITHUB_TOKEN`, so the agent can clone and push.
+
+### Agent UI
+
+- The project conversation is built from **AI Elements** components (Conversation, Message, Reasoning, Tool, Task, Shimmer, FileTree, CodeBlock). Their sources were copied into `src/components/ai-elements` from `vercel/ai-elements`, as the shadcn registry intends.
+- **AG-UI protocol**: `POST /api/projects/:id/agui` accepts a `RunAgentInput` and streams AG-UI events (`RUN_STARTED`, `TEXT_MESSAGE_*`, `TOOL_CALL_*`, `RUN_FINISHED`), so CopilotKit, assistant-ui's AG-UI runtime or any AG-UI client can drive a project.
 
 ## Run it
 
 ```bash
-cp .env.example .env              # DEFAULT_SANDBOX=local and DEFAULT_HARNESS=demo work with no keys
-docker compose up -d postgres     # or any Postgres 16
+cp .env.example .env
+docker compose up -d postgres
 npm install
-npm run db:setup                  # drizzle-kit push + install curated skills
-npm run dev                       # http://localhost:3000
+npm run db:setup          # create tables + install the curated skills from GitHub
+npm run dev               # http://localhost:3000
 ```
 
-To run a real agent, set its credential in `.env`: `ANTHROPIC_API_KEY` for Claude Code, `OPENAI_API_KEY` for Codex, `GITHUB_TOKEN` for Copilot, or `AI_GATEWAY_API_KEY`. The harness then shows as ready. Bridge-backed harnesses (Claude Code, Codex, OpenCode) need a network sandbox: Cloudflare or Vercel.
+The **Demo (offline)** agent and the **This machine** environment work without any keys, so you can try the whole flow first. Then add a model provider in **Settings** and an environment provider in **Environments → Providers**, or connect one of your own servers.
 
-### Cloudflare microVM sandboxes
+To deploy the Cloudflare environment provider:
 
 ```bash
-cd infra/cloudflare
-npm install
-npx wrangler secret put GATEWAY_TOKEN
-npx wrangler deploy
+cd infra/cloudflare && npm install
+npx wrangler secret put GATEWAY_TOKEN && npx wrangler deploy
 ```
 
-Then set `CLOUDFLARE_SANDBOX_URL` (the Worker URL) and `CLOUDFLARE_SANDBOX_TOKEN` (the same token) in the app's `.env`, plus `DEFAULT_SANDBOX=cloudflare`.
+Then paste the Worker URL and the token under **Environments → Providers → Cloudflare**.
 
 ## Extending
 
+Everything is a plugin, registered in `harnessengine.config.ts`:
+
 ```ts
-// harnessengine.config.ts
-export default defineConfig({
-  harnesses: builtinHarnesses,
-  sandboxes: builtinSandboxes,
-  skillSources: [curatedSource, githubSource],
-  plugins: [
-    (engine) => engine.harnesses.register(defineAiSdkHarness({ id: 'cursor', load: () => import('@ai-sdk/harness-cursor').then(m => m.cursor), ... })),
-    (engine) => engine.sandboxes.register(myFlyMachinesSandbox),
-    (engine) => engine.skillSources.register(mySkillsShSource),
-  ],
-});
+plugins: [
+  (engine) => engine.harnesses.register(defineAiSdkHarness({ id: 'cursor', create: async (s) => (await import('@ai-sdk/harness-cursor')).createCursor(s), ... })),
+  (engine) => engine.sandboxes.register(myDaytonaSandbox),   // implement SandboxPlugin (+ lifecycle)
+  (engine) => engine.skillSources.register(mySkillsShSource),
+]
 ```
 
-## Status
+Connector templates live in `src/core/connectors/catalog.ts`, model provider kinds in `src/core/settings/providers.ts`.
 
-* Verified: Postgres schema, skill install from GitHub, skill finder (curated and live GitHub search), prompt-based recommendations, project creation, the demo harness end to end in the local sandbox (live SSE stream, file browser, follow-up turns), and a clean failure message when a harness has no credentials.
-* Not verified yet: Claude Code, Codex, Copilot, OpenCode and Pi through `HarnessAgent` (no API keys were available; the adapters do load and build their sandbox templates), and the Cloudflare gateway Worker (it typechecks, but it hasn't been deployed). Vercel Sandbox is untested as well.
-* Single-instance event bus (in-process EventEmitter). Swap `core/runner/bus.ts` for Postgres LISTEN/NOTIFY or Redis to run several app replicas.
-* There is no authentication or per-user scoping yet. Add it before exposing the app.
+## What was verified
+
+Tested end to end in development:
+
+- The install script on a Linux host: npm install, agent enrollment, heartbeat metrics and detected tools.
+- A project running on that server; listing its files over the command channel; saving a snapshot, deleting a file and restoring it.
+- A local project cloned from a git repository, with the file manager showing branch and change badges.
+- Connector tests against a real local MCP server (tools listed), plus clear errors for unreachable hosts.
+- Per-agent MCP config conversion, encrypted secret storage, and the AG-UI event stream.
+- The Cloudflare Worker passes the type checker.
+
+Not verified here, because no credentials or network access were available:
+
+- Real Claude Code, Codex, Copilot, OpenCode and Pi runs.
+- Deploying the Cloudflare Worker.
+- E2B, Vercel and AWS calls.
+- Hosted MCP servers such as GitHub, Linear and Notion (their hosts were blocked by this environment's network policy).
+
+**Known limits:**
+
+- Single control-plane instance. The event bus and server command queues are in memory; move them to Redis or Postgres LISTEN/NOTIFY to scale out.
+- No user accounts or authentication yet.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![New project](docs/screenshots/01-new-project.png) | ![Dashboard](docs/screenshots/03-dashboard.png) |
-| ![Skill finder](docs/screenshots/04-skill-finder.png) | ![Registry](docs/screenshots/05-registry.png) |
+| ![New project](docs/screenshots/02-new-project.png) | ![Conversation](docs/screenshots/03-conversation.png) |
+| ![Files](docs/screenshots/04-files.png) | ![Project environment](docs/screenshots/05-project-environment.png) |
+| ![Environments](docs/screenshots/06-environments.png) | ![Providers](docs/screenshots/07-environment-providers.png) |
+| ![Servers](docs/screenshots/08-servers.png) | ![Connectors](docs/screenshots/09-connectors.png) |
+| ![Model providers](docs/screenshots/10-settings-models.png) | ![Skills](docs/screenshots/12-skills.png) |
 
-Regenerate the screenshots with `node scripts/screenshots.mjs` while the app is running.
+Regenerate them with `node scripts/screenshots.mjs` while the app is running.
