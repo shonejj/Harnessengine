@@ -45,9 +45,11 @@ export class Sandbox extends DurableObject<Env> {
     return c;
   }
 
+  /** Start the container if needed; true when it booted from the clean image (empty disk). */
   private async ensureRunning(): Promise<boolean> {
     const c = this.container;
     if (c.running) return false;
+    let fromImage = true;
     const env = ((await this.ctx.storage.get<Record<string, string>>('env')) ?? {}) as Record<string, string>;
     const image = c.images.sandbox ?? Object.values(c.images)[0];
     const restoreFrom = await this.ctx.storage.get<string>('restoreFrom');
@@ -55,6 +57,7 @@ export class Sandbox extends DurableObject<Env> {
     if (restoreFrom) {
       c.start({ ...base, containerSnapshot: { id: restoreFrom } });
       await this.ctx.storage.delete('restoreFrom');
+      fromImage = false;
     } else {
       c.start({ ...base, image });
     }
@@ -68,7 +71,7 @@ export class Sandbox extends DurableObject<Env> {
         await new Promise((r) => setTimeout(r, 200));
       }
     }
-    return true;
+    return fromImage;
   }
 
   private async exec(command: string, cwd = CWD, env?: Record<string, string>) {
@@ -92,15 +95,15 @@ export class Sandbox extends DurableObject<Env> {
           if (body.env) await this.ctx.storage.put('env', body.env);
           const ports = [...new Set([...((await this.ctx.storage.get<number[]>('ports')) ?? []), ...(body.ports ?? [])])];
           await this.ctx.storage.put('ports', ports);
-          const fresh = !(await this.ctx.storage.get('created'));
-          await this.ensureRunning();
-          if (fresh) await this.ctx.storage.put('created', Date.now());
-          return json({ cwd: CWD, ports, created: fresh });
+          // `created` tells the client the disk is empty (first boot, or after a stop/idle timeout).
+          const created = await this.ensureRunning();
+          await this.ctx.storage.put('created', Date.now());
+          return json({ cwd: CWD, ports, created });
         }
         case 'GET ': {
           if (!(await this.ctx.storage.get('created'))) return json({ error: 'not found' }, 404);
-          await this.ensureRunning();
-          return json({ cwd: CWD, ports: (await this.ctx.storage.get<number[]>('ports')) ?? [] });
+          const created = await this.ensureRunning();
+          return json({ cwd: CWD, ports: (await this.ctx.storage.get<number[]>('ports')) ?? [], created });
         }
         case 'DELETE ':
           if (this.container.running) await this.container.destroy();
@@ -215,9 +218,11 @@ export class Sandbox extends DurableObject<Env> {
         await this.ensureRunning();
         const target = new URL(request.url);
         target.pathname = '/' + rest.slice(1).join('/');
-        const headers = new Headers(request.headers);
-        headers.delete('authorization');
-        return this.container.getTcpPort(port).fetch(new Request(target, { ...request, headers } as RequestInit));
+        // `new Request(url, request)` keeps method, body and upgrade headers;
+        // spreading a Request copies nothing (its fields are prototype getters).
+        const forwarded = new Request(target, request);
+        forwarded.headers.delete('authorization');
+        return this.container.getTcpPort(port).fetch(forwarded);
       }
       return json({ error: 'not found' }, 404);
     } catch (e: any) {

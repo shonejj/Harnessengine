@@ -16,6 +16,7 @@ export interface NodeCommand {
 }
 
 interface Pending {
+  nodeId: string;
   resolve: (v: any) => void;
   reject: (e: Error) => void;
   onEvents?: (events: unknown[]) => void;
@@ -35,7 +36,7 @@ export function sendCommand<T = any>(
 ): { id: string; result: Promise<T> } {
   const id = randomUUID();
   const result = new Promise<T>((resolve, reject) => {
-    const p: Pending = { resolve, reject, onEvents: opts.onEvents };
+    const p: Pending = { nodeId, resolve, reject, onEvents: opts.onEvents };
     if (opts.timeoutMs) {
       p.timer = setTimeout(() => {
         state.pending.delete(id);
@@ -77,16 +78,27 @@ export async function takeCommands(nodeId: string, waitMs: number): Promise<Node
   return cmds;
 }
 
-export function completeCommand(id: string, ok: boolean, value: unknown) {
+/** Only the server a command was sent to may answer it. */
+export function completeCommand(nodeId: string, id: string, ok: boolean, value: unknown) {
   const p = state.pending.get(id);
-  if (!p) return;
+  if (!p || p.nodeId !== nodeId) return;
   state.pending.delete(id);
   if (p.timer) clearTimeout(p.timer);
   ok ? p.resolve(value) : p.reject(new Error(String(value)));
 }
 
-export function pushEvents(id: string, events: unknown[]) {
-  state.pending.get(id)?.onEvents?.(events);
+export function pushEvents(nodeId: string, id: string, events: unknown[]) {
+  const p = state.pending.get(id);
+  if (p?.nodeId === nodeId) p.onEvents?.(events);
+}
+
+/** Fail a pending command (e.g. its server went offline). */
+export function failCommand(id: string, message: string) {
+  const p = state.pending.get(id);
+  if (!p) return;
+  state.pending.delete(id);
+  if (p.timer) clearTimeout(p.timer);
+  p.reject(new Error(message));
 }
 
 /** Run an agent turn on a server and stream its events back. */
@@ -95,13 +107,14 @@ export async function* runOnNode(
   payload: unknown,
   signal: AbortSignal,
   onResumeState: (s: unknown) => Promise<void>,
+  isNodeOnline: () => Promise<boolean> = async () => true,
 ): AsyncGenerator<RunEvent> {
   const buffer: RunEvent[] = [];
   let wake: (() => void) | undefined;
   let finished = false;
   let failure: Error | undefined;
 
-  const { result } = sendCommand(nodeId, 'run', payload, {
+  const { id: commandId, result } = sendCommand(nodeId, 'run', payload, {
     signal,
     onEvents: (events) => {
       for (const e of events as Array<RunEvent | { type: 'resume-state'; state: unknown }>) {
@@ -120,6 +133,10 @@ export async function* runOnNode(
     if (!buffer.length && !finished) buffer.push({ type: 'log', level: 'warn', message: 'Waiting for the server to pick up the job…' });
     wake?.();
   }, 8000);
+  // A run whose server stops reporting in fails instead of hanging forever.
+  const watchdog = setInterval(async () => {
+    if (!(await isNodeOnline().catch(() => true))) failCommand(commandId, 'The server went offline during the task');
+  }, ONLINE_WINDOW_MS / 3);
 
   try {
     for (;;) {
@@ -130,6 +147,7 @@ export async function* runOnNode(
     if (failure) throw failure;
   } finally {
     clearTimeout(pickup);
+    clearInterval(watchdog);
   }
 }
 

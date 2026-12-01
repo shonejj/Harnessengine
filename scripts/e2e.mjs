@@ -125,7 +125,7 @@ await check('Environments: monitoring lists environments', async () => {
 await check('Environments: save a provider configuration', async () => {
   await page.goto(`${base}/environments?tab=providers`);
   const card = page.locator('div.rounded-xl', { hasText: 'Container per project' }).first();
-  await card.getByLabel(/Memory limit/).fill('4g');
+  await card.getByLabel(/CPU limit/).fill('');
   await card.getByRole('button', { name: 'Save connection' }).click();
   await card.getByText('Saved').waitFor();
 });
@@ -200,6 +200,8 @@ await check('Settings: save an agent account token', async () => {
   await card.locator('input').first().fill('ghp_e2e_dummy_token');
   await card.getByRole('button', { name: 'Save credentials' }).click();
   await card.getByText(/Saved/).first().waitFor();
+  // Remove the dummy token again so the agent does not look connected.
+  await page.request.post(`${base}/api/settings`, { data: { action: 'agent.save', harnessId: 'github-copilot', values: { COPILOT_GITHUB_TOKEN: null } } });
 });
 await check('Settings: general', async () => {
   await page.goto(`${base}/settings?tab=general`);

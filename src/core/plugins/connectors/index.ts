@@ -2,25 +2,11 @@
  * Connector templates. Each becomes an MCP server (remote HTTP or local
  * command) plus optional environment variables for the agent's workspace.
  */
-import type { ConfigField, McpServerConfig } from '@/core/types';
-
-export interface ConnectorTemplate {
-  id: string;
-  name: string;
-  category: 'Code' | 'Project management' | 'Docs & knowledge' | 'Data' | 'Monitoring' | 'Browser' | 'Custom';
-  description: string;
-  logo: string;
-  fields: ConfigField[];
-  /** Build the MCP server definition from saved values. */
-  mcp?: (v: Record<string, string>) => McpServerConfig | null;
-  /** Extra environment variables exposed to the agent (e.g. GITHUB_TOKEN). */
-  env?: (v: Record<string, string>) => Record<string, string>;
-  docs?: string;
-}
+import type { ConnectorTemplate } from '@/core/types';
 
 const bearer = (token?: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
-export const CONNECTOR_TEMPLATES: ConnectorTemplate[] = [
+export const builtinConnectors: ConnectorTemplate[] = [
   {
     id: 'github',
     name: 'GitHub',
@@ -148,4 +134,3 @@ export const CONNECTOR_TEMPLATES: ConnectorTemplate[] = [
   },
 ];
 
-export const connectorTemplate = (id: string) => CONNECTOR_TEMPLATES.find((t) => t.id === id);

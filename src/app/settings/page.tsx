@@ -24,7 +24,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {tab === 'agents' && (
         <div className="grid gap-4">
           {s.agents
-            .filter((a) => a.id !== 'demo')
+            .filter((a) => a.runtimeLocation !== 'simulated')
             .map((a) => (
               <div key={a.id} className="rounded-xl border bg-card p-6 shadow-xs">
                 <div className="flex items-start gap-3">

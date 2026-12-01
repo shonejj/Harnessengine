@@ -1,15 +1,16 @@
 /**
- * Core plugin contracts for Harnessengine.
+ * Plugin contracts for Harnessengine. Five plugin kinds, each held in a
+ * registry in ./engine.ts and listed in `harnessengine.config.ts`:
  *
- * Everything the UI does goes through three plugin kinds, each held in its own
- * registry (see ./registry.ts) and wired up in `harnessengine.config.ts`:
+ *   HarnessPlugin      – an agent runtime (Claude Code, Codex, Copilot, …)
+ *   SandboxPlugin      – where a project's environment lives (Docker, Cloudflare, your server, …)
+ *   TemplatePlugin     – a stack: SDK, starter app and notes for the agent
+ *   SkillSource        – where skills are discovered (curated catalog, GitHub)
+ *   ConnectorTemplate  – an integration exposed to agents as an MCP server
  *
- *   HarnessPlugin  – an agent runtime (Claude Code, Codex, Copilot, ...)
- *   SandboxPlugin  – where a project's runtime lives (Cloudflare microVM, local, Vercel)
- *   SkillSource    – somewhere skills can be discovered and fetched from
- *
- * Adding a new harness / sandbox / skill source = implement the interface and
- * register it. Nothing else in the app needs to change.
+ * Dependency rule: plugins import only this file (and their own SDKs).
+ * Services own the database and pass platform capabilities to plugins
+ * through `PlatformContext`.
  */
 import type { HarnessV1NetworkSandboxSession, HarnessV1SandboxTemplate } from '@ai-sdk/harness';
 
@@ -87,18 +88,43 @@ export interface SkillSource {
 
 export type SandboxSession = HarnessV1NetworkSandboxSession;
 
+/** Extra facts a provider reports about a sandbox it created or resumed. */
+export interface SandboxMeta {
+  /** Id lifecycle operations use (defaults to `session.id`), e.g. an EC2 instance id. */
+  externalId?: string;
+  /** Self-hosted server the workspace lives on (execution: 'node'). */
+  nodeId?: string;
+  /** True when the environment booted from a clean image (workspace must be provisioned again). */
+  fresh?: boolean;
+}
+
+export type ProvidedSandbox = SandboxSession & { meta?: SandboxMeta };
+
+/** Platform capabilities services hand to plugins (keeps plugins free of DB/service imports). */
+export interface PlatformContext {
+  /** Send a command to a self-hosted server over its outbound control channel. */
+  sendToNode<T = unknown>(nodeId: string, type: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  /** Create a one-time install token; `waitForNode` resolves with the enrolled server id. */
+  enrollNode(name: string): Promise<{ token: string; waitForNode(signal?: AbortSignal): Promise<string> }>;
+  /** URL servers and VMs use to reach this control plane. */
+  publicUrl(): Promise<string>;
+}
+
 export interface SandboxAcquireOptions {
-  /** Stable id – one sandbox per project session. */
+  /** Stable id – one sandbox per project. */
   sandboxId: string;
   /** Ports the harness bridge needs exposed. */
   ports?: number[];
-  /** Harness bootstrap recipe from `HarnessAgent.getSandboxTemplate()`. */
-  template?: HarnessV1SandboxTemplate;
+  /** Harness bootstrap recipe from `HarnessAgent.getSandboxTemplate()` (installs the agent's bridge). */
+  bootstrap?: HarnessV1SandboxTemplate;
   /** Extra env for every process in the sandbox. */
   env?: Record<string, string>;
   /** Self-hosted server to place the workspace on (server providers only). */
   nodeId?: string;
-  /** Project template (container providers start from its pre-baked image). */
+  /**
+   * The project's template. Providers MAY start from `template.image` (Docker
+   * does); otherwise provisioning installs the SDK with `template.install`.
+   */
   stack?: { template: TemplatePlugin; version: string };
   abortSignal?: AbortSignal;
 }
@@ -139,13 +165,13 @@ export interface EnvironmentMetrics {
   uptimeSec?: number;
 }
 
-/** Lifecycle operations on a sandbox by its provider id (externalId). */
+/** Lifecycle operations on a sandbox, addressed by its external id. All optional. */
 export interface SandboxLifecycle {
-  stop?(externalId: string, config: SandboxConfig): Promise<void>;
-  start?(externalId: string, config: SandboxConfig): Promise<void>;
-  snapshot?(externalId: string, config: SandboxConfig, name: string): Promise<SnapshotInfo>;
-  restore?(externalId: string, config: SandboxConfig, snapshotId: string): Promise<void>;
-  destroy?(externalId: string, config: SandboxConfig): Promise<void>;
+  stop?(externalId: string, config: SandboxConfig, ctx: PlatformContext): Promise<void>;
+  start?(externalId: string, config: SandboxConfig, ctx: PlatformContext): Promise<void>;
+  snapshot?(externalId: string, config: SandboxConfig, ctx: PlatformContext, name: string): Promise<SnapshotInfo>;
+  restore?(externalId: string, config: SandboxConfig, ctx: PlatformContext, snapshotId: string): Promise<void>;
+  destroy?(externalId: string, config: SandboxConfig, ctx: PlatformContext): Promise<void>;
 }
 
 export interface SandboxPlugin {
@@ -154,13 +180,22 @@ export interface SandboxPlugin {
   /** Plain-language one-liner for the UI. */
   tagline: string;
   description: string;
+  /** `server` providers need a server picked per project (SandboxAcquireOptions.nodeId). */
   kind: 'microvm' | 'container' | 'host' | 'server';
+  /**
+   * Where agent turns execute. `control-plane` (default): here, against the
+   * sandbox session. `node`: on the self-hosted server in `meta.nodeId`.
+   */
+  execution?: 'control-plane' | 'node';
   /** Short human label of the isolation boundary. */
   isolation: string;
+  /** Label for the stop action (e.g. "Pause" when memory is kept). */
+  stopLabel?: string;
   fields: ConfigField[];
   status(config: SandboxConfig): PluginStatus;
-  create(options: SandboxAcquireOptions, config: SandboxConfig): Promise<SandboxSession>;
-  resume?(options: { sandboxId: string; abortSignal?: AbortSignal }, config: SandboxConfig): Promise<SandboxSession>;
+  create(options: SandboxAcquireOptions, config: SandboxConfig, ctx: PlatformContext): Promise<ProvidedSandbox>;
+  /** Re-attach by the id returned as `session.id` (or the sandboxId for providers that look up by name). */
+  resume?(options: { sandboxId: string; abortSignal?: AbortSignal }, config: SandboxConfig, ctx: PlatformContext): Promise<ProvidedSandbox>;
   lifecycle?: SandboxLifecycle;
 }
 
@@ -208,8 +243,6 @@ export interface HarnessPlugin {
   description: string;
   /** npm package of the AI SDK harness adapter, if any. */
   adapterPackage?: string;
-  /** CLI the harness drives inside the sandbox. */
-  cli?: string;
   /** Where the runtime executes relative to the sandbox. */
   runtimeLocation: 'sandbox-bridge' | 'sandbox-acp' | 'host-process' | 'simulated';
   /** Env vars that can authenticate the harness (any one is enough). */
@@ -219,6 +252,14 @@ export interface HarnessPlugin {
   capabilities: HarnessCapabilities;
   /** Plain-language one-liner for the UI. */
   tagline: string;
+  /** Model provider kinds this agent can use (see services/settings/model-providers.ts). */
+  modelProviders?: string[];
+  /** Agent-specific account credentials shown in Settings → Agent accounts. */
+  accountFields?: ConfigField[];
+  /** Override how a model provider maps to env vars for this agent (return undefined for the default). */
+  providerEnv?(kind: string, values: { apiKey?: string; baseUrl?: string }): Record<string, string> | undefined;
+  /** Translate MCP servers into this agent's native config format (default: Claude Code JSON). */
+  formatMcp?(servers: Record<string, McpServerConfig>): Record<string, unknown>;
   /** Readiness given the credentials resolved for this agent. */
   status(env: Record<string, string>): PluginStatus;
   run(ctx: HarnessRunContext): AsyncIterable<RunEvent>;
@@ -242,7 +283,7 @@ export interface TemplatePlugin {
   stack: string;
   logo: string;
   versions: TemplateVersion[];
-  /** Pre-baked container image for container providers (Docker, Cloudflare). */
+  /** Pre-baked base image for providers that build from images (Docker). */
   image?(version: string): string;
   /** Idempotent install script for VMs / servers that lack the SDK. */
   install?(version: string): string;
@@ -254,4 +295,22 @@ export interface TemplatePlugin {
   notes(version: string): string;
   /** Extra env for every process in the environment. */
   env?(version: string): Record<string, string>;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Connectors                                                                 */
+/* ------------------------------------------------------------------------ */
+
+export interface ConnectorTemplate {
+  id: string;
+  name: string;
+  category: 'Code' | 'Project management' | 'Docs & knowledge' | 'Data' | 'Monitoring' | 'Browser' | 'Custom';
+  description: string;
+  logo: string;
+  fields: ConfigField[];
+  /** Build the MCP server definition from saved values. */
+  mcp?(values: Record<string, string>): McpServerConfig | null;
+  /** Extra environment variables exposed to the agent (e.g. GITHUB_TOKEN). */
+  env?(values: Record<string, string>): Record<string, string>;
+  docs?: string;
 }

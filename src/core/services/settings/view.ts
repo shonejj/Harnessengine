@@ -3,7 +3,7 @@ import { getEngine } from '@/core/engine';
 import { describeSecrets } from '@/core/services/settings/secrets';
 import { getSetting } from '@/core/services/settings/store';
 import { getGeneral } from '@/core/services/settings/general';
-import { AGENT_ACCOUNT_FIELDS, PROVIDER_KINDS } from '@/core/services/settings/providers';
+import { PROVIDER_KINDS } from '@/core/services/settings/model-providers';
 import { agentStatuses, listModelProviders, sandboxConfig } from '@/core/services/settings/credentials';
 
 export async function settingsView() {
@@ -18,7 +18,8 @@ export async function settingsView() {
       name: h.name,
       vendor: h.vendor,
       tagline: h.tagline,
-      fields: AGENT_ACCOUNT_FIELDS[h.id] ?? [],
+      runtimeLocation: h.runtimeLocation,
+      fields: h.accountFields ?? [],
       secrets: await describeSecrets(`agent:${h.id}:`),
       status: statuses[h.id],
     })),
@@ -35,6 +36,7 @@ export async function settingsView() {
         description: s.description,
         kind: s.kind,
         isolation: s.isolation,
+        stopLabel: s.stopLabel,
         fields: s.fields.map((f) => ({
           ...f,
           value: f.secret ? undefined : saved[f.name] ?? '',
@@ -44,6 +46,7 @@ export async function settingsView() {
         })),
         status: s.status(effective),
         lifecycle: {
+          stopLabel: s.stopLabel,
           stop: !!s.lifecycle?.stop,
           start: !!s.lifecycle?.start,
           snapshot: !!s.lifecycle?.snapshot,
@@ -53,6 +56,10 @@ export async function settingsView() {
       };
     }),
   );
-  return { general: await getGeneral(), providerKinds: PROVIDER_KINDS, providers, agents, sandboxes };
+  const providerKinds = PROVIDER_KINDS.map((k) => ({
+    ...k,
+    agents: engine.harnesses.list().filter((h) => h.modelProviders?.includes(k.kind)).map((h) => h.name),
+  }));
+  return { general: await getGeneral(), providerKinds, providers, agents, sandboxes };
 }
 export type SettingsView = Awaited<ReturnType<typeof settingsView>>;

@@ -10,6 +10,7 @@ export const e2bSandbox: SandboxPlugin = {
   description: 'A Firecracker microVM per project session on E2B. Pausing keeps memory and files, so the agent resumes exactly where it stopped.',
   kind: 'microvm',
   isolation: 'Firecracker microVM',
+  stopLabel: 'Pause',
   fields: [
     { name: 'apiKey', label: 'API key', secret: true, env: 'E2B_API_KEY', placeholder: 'e2b_…' },
     { name: 'template', label: 'Template', optional: true, placeholder: 'base', help: 'An E2B template with your tools preinstalled.' },
@@ -17,7 +18,7 @@ export const e2bSandbox: SandboxPlugin = {
   status(c) {
     return c.apiKey ? { ready: true } : { ready: false, reason: 'Add your E2B API key' };
   },
-  async create({ sandboxId, ports, template, abortSignal }, c) {
+  async create({ sandboxId, ports, bootstrap, abortSignal }, c) {
     const { createE2BSandbox } = await import('@e2b/ai-sdk-sandbox');
     const provider = createE2BSandbox({
       apiKey: c.apiKey,
@@ -26,8 +27,9 @@ export const e2bSandbox: SandboxPlugin = {
       ports,
     } as any);
     const session = (await provider.createSession({ sessionId: sandboxId, abortSignal })) as SandboxSession;
-    if (template) await template.prepare({ session, abortSignal });
-    return session;
+    if (bootstrap) await bootstrap.prepare({ session, abortSignal });
+    // session.id is E2B's own sandbox id, which lifecycle calls use.
+    return Object.assign(session, { meta: { fresh: true } });
   },
   async resume({ sandboxId, abortSignal }, c) {
     const { createE2BSandbox } = await import('@e2b/ai-sdk-sandbox');
@@ -43,7 +45,7 @@ export const e2bSandbox: SandboxPlugin = {
       const { Sandbox } = await import('e2b');
       await Sandbox.connect(id, opts(c) as any);
     },
-    async snapshot(id, c, name) {
+    async snapshot(id, c, _ctx, name) {
       const { Sandbox } = await import('e2b');
       const snap = await Sandbox.createSnapshot(id, { ...opts(c), name } as any);
       return { id: snap.snapshotId, name, createdAt: new Date().toISOString() };

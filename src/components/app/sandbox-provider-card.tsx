@@ -8,7 +8,7 @@ type P = SettingsView['sandboxes'][number];
 
 export function SandboxProviderCard({ p }: { p: P }) {
   const caps = Object.entries(p.lifecycle)
-    .filter(([, v]) => v)
+    .filter(([k, v]) => v === true && k !== 'stopLabel')
     .map(([k]) => ({ stop: 'Stop', start: 'Start', snapshot: 'Snapshots', restore: 'Restore', destroy: 'Delete' })[k]);
   return (
     <div className="rounded-xl border bg-card p-6 shadow-xs">
@@ -24,7 +24,7 @@ export function SandboxProviderCard({ p }: { p: P }) {
           {caps.length > 0 && <div className="mt-2 text-xs text-muted-foreground">Supports: {caps.join(' · ')}</div>}
         </div>
       </div>
-      {p.id === 'server' ? (
+      {p.kind === 'server' ? (
         <div className="mt-4">
           <Link href="/servers" className="text-sm font-medium text-primary hover:underline">Manage your servers →</Link>
         </div>

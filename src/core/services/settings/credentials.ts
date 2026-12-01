@@ -5,14 +5,12 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { getEngine } from '@/core/engine';
-import { getSecrets } from '@/core/services/settings/secrets';
-import { getSetting } from '@/core/services/settings/store';
-import { providerEnv, providerKind } from '@/core/services/settings/providers';
+import { getSecrets, setSecret } from '@/core/services/settings/secrets';
+import { getSetting, setSetting } from '@/core/services/settings/store';
+import { listModelProviders, providerEnv } from '@/core/services/settings/model-providers';
 import type { SandboxConfig } from '@/core/types';
 
-export async function listModelProviders() {
-  return db.query.modelProviders.findMany({ orderBy: (p, { desc, asc }) => [desc(p.isDefault), asc(p.createdAt)] });
-}
+export { listModelProviders } from '@/core/services/settings/model-providers';
 
 export async function resolveAgentEnv(harnessId: string, modelProviderId?: string | null): Promise<Record<string, string>> {
   const engine = await getEngine();
@@ -25,10 +23,10 @@ export async function resolveAgentEnv(harnessId: string, modelProviderId?: strin
   Object.assign(env, await getSecrets(`agent:${harnessId}:`));
 
   const providers = await listModelProviders();
+  const supports = (kind: string) => harness?.modelProviders?.includes(kind) ?? false;
   const provider =
-    (modelProviderId && providers.find((p) => p.id === modelProviderId)) ||
-    providers.find((p) => providerKind(p.kind)?.agents.includes(harnessId));
-  if (provider) Object.assign(env, providerEnv(provider, await getSecrets(`provider:${provider.id}:`), harnessId));
+    (modelProviderId && providers.find((p) => p.id === modelProviderId)) || providers.find((p) => supports(p.kind));
+  if (provider && harness) Object.assign(env, providerEnv(provider, await getSecrets(`provider:${provider.id}:`), harness));
   return Object.fromEntries(Object.entries(env).filter(([, v]) => v));
 }
 
@@ -56,4 +54,19 @@ export async function sandboxConfig(providerId: string): Promise<SandboxConfig> 
 export async function projectModelProvider(projectId: string) {
   const p = await db.query.projects.findFirst({ where: eq(schema.projects.id, projectId) });
   return p?.modelProviderId ?? null;
+}
+
+/** Save a sandbox provider's settings; secret fields are encrypted, empty secrets are kept. */
+export async function saveSandboxConfig(providerId: string, values: Record<string, string>) {
+  const engine = await getEngine();
+  const plugin = engine.sandboxes.get(providerId);
+  const saved = await getSetting<Record<string, string>>(`sandbox:${plugin.id}`, {});
+  for (const f of plugin.fields) {
+    const v = values[f.name];
+    if (v === undefined) continue;
+    if (f.secret) {
+      if (v) await setSecret(`sandbox:${plugin.id}:${f.name}`, v);
+    } else saved[f.name] = v;
+  }
+  await setSetting(`sandbox:${plugin.id}`, saved);
 }

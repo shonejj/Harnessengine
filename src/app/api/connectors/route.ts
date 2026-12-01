@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-import { CONNECTOR_TEMPLATES } from '@/core/plugins/connectors';
-import { listConnectors, saveConnector } from '@/core/services/connectors';
+import { connectorCatalog, listConnectors, saveConnector } from '@/core/services/connectors';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   return NextResponse.json({
-    templates: CONNECTOR_TEMPLATES.map(({ mcp, env, ...t }) => t),
+    templates: await connectorCatalog(),
     connectors: await listConnectors(),
   });
 }

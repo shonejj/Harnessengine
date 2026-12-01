@@ -25,10 +25,11 @@ export const vercelSandbox: SandboxPlugin = {
       ? { ready: true }
       : { ready: false, reason: 'Add a Vercel access token, team and project' };
   },
-  async create({ sandboxId, ports, template, abortSignal }, c) {
+  async create({ sandboxId, ports, bootstrap, abortSignal }, c) {
     applyEnv(c);
     const { createVercelNetworkSandboxSession } = await import('@ai-sdk/sandbox-vercel');
-    return (await createVercelNetworkSandboxSession({ sandboxId, runtime: 'node24', ports, template, abortSignal } as any)) as SandboxSession;
+    const session = (await createVercelNetworkSandboxSession({ sandboxId, runtime: 'node24', ports, template: bootstrap, abortSignal } as any)) as SandboxSession;
+    return Object.assign(session, { meta: { fresh: true } });
   },
   async resume({ sandboxId, abortSignal }, c) {
     applyEnv(c);
@@ -36,14 +37,14 @@ export const vercelSandbox: SandboxPlugin = {
     return (await resumeVercelNetworkSandboxSession({ sandboxId, abortSignal } as any)) as SandboxSession;
   },
   lifecycle: {
-    async stop(id, c) {
-      await (await vercelSandbox.resume!({ sandboxId: id }, c)).stop();
+    async stop(id, c, ctx) {
+      await (await vercelSandbox.resume!({ sandboxId: id }, c, ctx)).stop();
     },
-    async start(id, c) {
-      await vercelSandbox.resume!({ sandboxId: id }, c);
+    async start(id, c, ctx) {
+      await vercelSandbox.resume!({ sandboxId: id }, c, ctx);
     },
-    async destroy(id, c) {
-      await (await vercelSandbox.resume!({ sandboxId: id }, c)).destroy();
+    async destroy(id, c, ctx) {
+      await (await vercelSandbox.resume!({ sandboxId: id }, c, ctx)).destroy();
     },
   },
 };

@@ -86,21 +86,24 @@ The **Demo (offline)** agent with **This machine** or **Docker** works without A
 
 ## Extending
 
+Every plugin kind is a plain object listed in `harnessengine.config.ts`:
+
 ```ts
-// harnessengine.config.ts
-plugins: [
-  (engine) => engine.harnesses.register(myAgent),          // HarnessPlugin, usually defineAiSdkHarness({...})
-  (engine) => engine.sandboxes.register(myKubernetesPods), // SandboxPlugin + optional lifecycle
-  (engine) => engine.templates.register(myRailsTemplate),  // TemplatePlugin: image, install, check, scaffold, notes
-  (engine) => engine.skillSources.register(mySkillsShSource),
-]
+export default defineConfig({
+  harnesses: [...builtinHarnesses, myAgent],          // HarnessPlugin, usually defineAiSdkHarness({...})
+  sandboxes: [...builtinSandboxes, myKubernetesPods], // SandboxPlugin (+ optional lifecycle, execution: 'node')
+  templates: [...builtinTemplates, myRailsTemplate],  // TemplatePlugin: image, install, check, scaffold, notes
+  skillSources: [curatedSource, githubSource],
+  connectors: [...builtinConnectors, myInternalApi],  // ConnectorTemplate → MCP server
+});
 ```
 
-Connector templates live in `src/core/plugins/connectors`, model provider kinds in `src/core/services/settings/providers.ts`. UI primitives in `src/components/ui` are plain shadcn components and can be swapped or restyled as a set.
+Plugins import only `src/core/types.ts`, and services hand them platform capabilities through `PlatformContext`. That keeps the config bundleable into the server agent, so a custom agent also runs on your servers. The design document has the full table of required and optional members per kind. UI primitives in `src/components/ui` are plain shadcn components and can be swapped as a set.
 
 ## Verification
 
 - `npm run typecheck` and `npm run build`
+- The design was reviewed with the Elephant-Goldfish process: four fresh reviewer agents checked the document against the code. Findings and their resolutions are in `docs/designs/reviews/`.
 - `node scripts/e2e.mjs` clicks through every page action: create from template, follow-up, files (filter, upload, download, delete), snapshot and restore, project settings, provider config, server install command, connectors (with a local MCP server set via `E2E_MCP_URL`), skills, model providers, agent tokens and general settings. It fails on console errors or failed requests.
 - **Templates**:
   - on This machine: Node, Python, Go and .NET all provisioned;
