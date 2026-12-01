@@ -18,7 +18,7 @@ export type EnvRow = {
   createdAt: string | Date;
   lastActiveAt: string | Date;
 };
-export type Lifecycle = { stop: boolean; start: boolean; snapshot: boolean; restore: boolean; destroy: boolean };
+export type Lifecycle = { stop: boolean; start: boolean; snapshot: boolean; restore: boolean; destroy: boolean; stopLabel?: string };
 
 export function EnvironmentCard({
   env,
@@ -88,7 +88,7 @@ export function EnvironmentCard({
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4">
-        {env.status === 'running' && btn('stop', env.provider === 'e2b' ? 'Pause' : 'Stop', <PauseIcon />, lifecycle.stop)}
+        {env.status === 'running' && btn('stop', lifecycle.stopLabel ?? 'Stop', <PauseIcon />, lifecycle.stop)}
         {env.status === 'stopped' && btn('start', 'Start', <PlayIcon />, lifecycle.start)}
         {btn('snapshot', 'Save snapshot', <CameraIcon />, lifecycle.snapshot)}
         {lifecycle.restore && env.snapshots.length > 0 && (

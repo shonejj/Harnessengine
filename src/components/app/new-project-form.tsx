@@ -70,9 +70,15 @@ export function NewProjectForm({
   const [version, setVersion] = useState('latest');
   const [importing, setImporting] = useState(false);
   const template = templates.find((t) => t.id === templateId);
-  const [agentId, setAgentId] = useState(agents.find((a) => a.status.ready && a.id !== 'demo')?.id ?? 'demo');
+  const isSimulated = (a: (typeof agents)[number]) => a.runtimeLocation === 'simulated';
+  const [agentId, setAgentId] = useState(
+    agents.find((a) => a.status.ready && !isSimulated(a))?.id ?? agents.find(isSimulated)?.id ?? agents[0].id,
+  );
   const [placeId, setPlaceId] = useState(
-    places.find((p) => p.status.ready && p.id !== 'local' && p.id !== 'server')?.id ?? (nodes.some((n) => n.online) ? 'server' : 'local'),
+    places.find((p) => p.status.ready && p.kind !== 'host' && p.kind !== 'server')?.id ??
+      (nodes.some((n) => n.online) ? places.find((p) => p.kind === 'server')?.id : undefined) ??
+      places.find((p) => p.status.ready)?.id ??
+      places[0].id,
   );
   const [nodeId, setNodeId] = useState(nodes.find((n) => n.online)?.id ?? '');
   const [providerId, setProviderId] = useState('');
@@ -100,6 +106,7 @@ export function NewProjectForm({
   );
   const agent = agents.find((a) => a.id === agentId)!;
   const place = places.find((p) => p.id === placeId)!;
+  const needsServer = place.kind === 'server';
   const compatibleProviders = providers;
 
   const toggle = (set: Set<string>, v: string) => {
@@ -119,7 +126,7 @@ export function NewProjectForm({
         description: prompt.slice(0, 300),
         harnessId: agentId,
         sandboxProvider: placeId,
-        nodeId: placeId === 'server' ? nodeId : undefined,
+        nodeId: needsServer ? nodeId : undefined,
         modelProviderId: providerId || undefined,
         repoUrl: importing && repoUrl ? repoUrl : undefined,
         templateId,
@@ -139,7 +146,7 @@ export function NewProjectForm({
     !prompt.trim() && 'Describe the task',
     !agent.status.ready && `${agent.name} needs an API key`,
     !place.status.ready && `${place.name} is not set up`,
-    placeId === 'server' && !nodeId && 'Pick a server',
+    needsServer && !nodeId && 'Pick a server',
     importing && !/^(https?|git|ssh|file):\/\/|^git@/.test(repoUrl) && 'Enter a repository URL',
   ].filter(Boolean) as string[];
 
@@ -224,7 +231,7 @@ export function NewProjectForm({
               {agent.name} isn’t connected yet. <Link href="/settings" className="font-medium text-primary hover:underline">Add a model provider or API key →</Link>
             </p>
           )}
-          {agentId !== 'demo' && compatibleProviders.length > 0 && (
+          {!isSimulated(agent) && compatibleProviders.length > 0 && (
             <div className="mt-4 grid max-w-sm gap-1.5">
               <Label>Model provider</Label>
               <select className="h-9 rounded-md border bg-background px-3 text-sm" value={providerId} onChange={(e) => setProviderId(e.target.value)}>
@@ -248,7 +255,7 @@ export function NewProjectForm({
                   <div className="text-sm font-semibold">{p.name}</div>
                   <div className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{p.tagline}</div>
                   <div className="mt-2">
-                    {p.id === 'server' ? (
+                    {p.kind === 'server' ? (
                       <Pill tone={nodes.some((n) => n.online) ? 'green' : 'neutral'} dot>
                         {nodes.filter((n) => n.online).length} online
                       </Pill>
@@ -262,7 +269,7 @@ export function NewProjectForm({
               </Choice>
             ))}
           </div>
-          {placeId === 'server' && (
+          {needsServer && (
             <div className="mt-4 grid max-w-md gap-1.5">
               <Label>Server</Label>
               {nodes.length ? (
@@ -280,7 +287,7 @@ export function NewProjectForm({
               )}
             </div>
           )}
-          {!place.status.ready && placeId !== 'server' && (
+          {!place.status.ready && !needsServer && (
             <p className="mt-3 text-sm text-warning">
               {place.name}: {place.status.reason}.{' '}
               <Link href="/environments?tab=providers" className="font-medium text-primary hover:underline">Set it up →</Link>
@@ -362,7 +369,7 @@ export function NewProjectForm({
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Runs on</dt>
               <dd className="truncate font-medium">
-                {placeId === 'server' ? nodes.find((n) => n.id === nodeId)?.name ?? 'Your server' : place.name}
+                {needsServer ? nodes.find((n) => n.id === nodeId)?.name ?? 'Your server' : place.name}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">

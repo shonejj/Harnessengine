@@ -33,6 +33,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
 }
 
 export async function DELETE(_: Request, { params }: Ctx) {
-  await deleteProject((await params).id);
-  return NextResponse.json({ ok: true });
+  try {
+    await deleteProject((await params).id);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 409 });
+  }
 }

@@ -244,23 +244,23 @@ export const dockerSandbox: SandboxPlugin = {
   fields: [
     { name: 'host', label: 'Docker host', optional: true, placeholder: 'unix:///var/run/docker.sock or ssh://user@server', env: 'DOCKER_HOST' },
     { name: 'network', label: 'Network mode', optional: true, placeholder: 'bridge', help: '“host” shares the host network (use behind a corporate proxy).', env: 'DOCKER_NETWORK' },
-    { name: 'memory', label: 'Memory limit', optional: true, placeholder: '4g' },
+    { name: 'memory', label: 'Memory limit', optional: true, placeholder: '8g', help: 'Agent bootstraps need several GB; leave empty for no limit.' },
     { name: 'cpus', label: 'CPU limit', optional: true, placeholder: '2' },
   ],
   status(c) {
     const p = dockerAvailable(c);
     return p.ok ? { ready: true } : { ready: false, reason: `Docker is not reachable${p.error ? `: ${p.error}` : ''}` };
   },
-  async create({ sandboxId, stack, template, abortSignal }, c) {
+  async create({ sandboxId, stack, bootstrap, abortSignal }, c) {
     const name = containerName(sandboxId);
     const existing = await attach(c, name);
-    if (existing) return existing;
+    if (existing) return Object.assign(existing, { meta: { fresh: false } });
     const { builtinTemplates } = await import('@/core/plugins/templates');
     const tpl = stack ?? { template: builtinTemplates.find((t) => t.id === 'blank')!, version: 'latest' };
     const image = await ensureImage(c, tpl.template, tpl.version);
     const s = await run(c, name, image, stack?.template.env?.(stack.version));
-    if (template) await template.prepare({ session: s, abortSignal });
-    return s;
+    if (bootstrap) await bootstrap.prepare({ session: s, abortSignal });
+    return Object.assign(s, { meta: { fresh: true } });
   },
   async resume({ sandboxId }, c) {
     const s = await attach(c, containerName(sandboxId));
@@ -274,13 +274,16 @@ export const dockerSandbox: SandboxPlugin = {
     async start(id, c) {
       await must(c, ['start', containerName(id)]);
     },
-    async snapshot(id, c, name) {
+    async snapshot(id, c, _ctx, name) {
       const tag = `harnessengine-snapshots/${containerName(id).toLowerCase()}:${Date.now()}`;
       await must(c, ['commit', containerName(id), tag]);
       const size = Number(await must(c, ['image', 'inspect', '-f', '{{.Size}}', tag]).catch(() => '0'));
       return { id: tag, name, createdAt: new Date().toISOString(), size };
     },
-    async restore(id, c, snapshotId) {
+    async restore(id, c, _ctx, snapshotId) {
+      if (!snapshotId.startsWith('harnessengine-snapshots/') || (await docker(c, ['image', 'inspect', snapshotId])).code !== 0) {
+        throw new Error('Snapshot image not found');
+      }
       const name = containerName(id);
       const info = await inspect(c, name);
       await docker(c, ['rm', '-f', name]);

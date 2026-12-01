@@ -20,7 +20,7 @@ const Body = z.object({
   connectors: z.array(z.string()).optional(),
   nodeId: z.string().uuid().optional(),
   modelProviderId: z.string().uuid().optional(),
-  repoUrl: z.string().url().optional(),
+  repoUrl: z.string().max(500).optional(),
   templateId: z.string().optional(),
   templateVersion: z.string().optional(),
   prompt: z.string().max(20000).optional(),

@@ -15,7 +15,8 @@ export default async function Home() {
   const where = new Map(registry.sandboxes.map((s) => [s.id, s]));
   const nodeName = new Map(nodes.map((n) => [n.id, n.name]));
   const running = envs.filter((e) => e.status === 'running').length;
-  const ready = registry.harnesses.filter((h) => h.status.ready && h.id !== 'demo').length;
+  const real = registry.harnesses.filter((h) => h.runtimeLocation !== 'simulated');
+  const ready = real.filter((h) => h.status.ready).length;
 
   return (
     <Page>
@@ -37,7 +38,7 @@ export default async function Home() {
         <StatCard label="Your servers" value={`${nodes.filter((n) => n.online).length}/${nodes.length}`} hint="online" icon={<ServerIcon className="size-4" />} />
         <StatCard
           label="Agents ready"
-          value={`${ready}/${registry.harnesses.length - 1}`}
+          value={`${ready}/${real.length}`}
           hint={ready ? 'connected to a model provider' : <Link href="/settings" className="text-primary hover:underline">Add an API key →</Link>}
           icon={<BotIcon className="size-4" />}
         />
@@ -92,7 +93,7 @@ export default async function Home() {
                 <div className="flex min-w-0 items-center gap-2.5">
                   <ProviderMark id={p.sandboxProvider} className="size-8" />
                   <span className="truncate text-sm">
-                    {p.sandboxProvider === 'server' ? nodeName.get(p.nodeId ?? '') ?? 'Your server' : w?.name}
+                    {p.nodeId ? nodeName.get(p.nodeId) ?? 'Your server' : w?.name}
                   </span>
                 </div>
                 <div>

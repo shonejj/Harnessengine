@@ -6,6 +6,8 @@ import { and, desc, eq, ne } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { getEngine } from '@/core/engine';
 import { sandboxConfig } from '@/core/services/settings/credentials';
+import { platform } from '@/core/services/platform';
+import { assertIdle } from '@/core/services/run-locks';
 import { isOnline } from '@/core/services/nodes/channel';
 import type { EnvironmentMetrics, SandboxSession } from '@/core/types';
 
@@ -28,6 +30,7 @@ export async function recordEnvironment(input: {
   provider: string;
   externalId: string;
   nodeId?: string | null;
+  note?: string;
 }) {
   const existing = await projectEnvironment(input.projectId);
   if (existing && existing.provider === input.provider && existing.externalId === input.externalId) {
@@ -37,9 +40,15 @@ export async function recordEnvironment(input: {
       .where(eq(schema.environments.id, existing.id));
     return existing;
   }
+  // A project has one live environment; an older one (e.g. that failed to resume) is retired.
+  if (existing) {
+    await db.update(schema.environments).set({ status: 'destroyed', stoppedAt: new Date() }).where(eq(schema.environments.id, existing.id));
+    await logEnvEvent(existing.id, 'replace', 'ok', input.note ?? 'Replaced by a new environment');
+  }
+  const { note, ...values } = input;
   const [row] = await db
     .insert(schema.environments)
-    .values({ ...input, status: 'running', startedAt: new Date() })
+    .values({ ...values, status: 'running', startedAt: new Date() })
     .returning();
   await logEnvEvent(row.id, 'create', 'ok', `Created on ${input.provider}`);
   return row;
@@ -69,8 +78,10 @@ export async function environmentEvents(environmentId?: string, limit = 50) {
 
 export async function lifecycleSupport(provider: string) {
   const engine = await getEngine();
-  const l = engine.sandboxes.get(provider).lifecycle ?? {};
+  const plugin = engine.sandboxes.get(provider);
+  const l = plugin.lifecycle ?? {};
   return {
+    stopLabel: plugin.stopLabel,
     stop: !!l.stop,
     start: !!l.start,
     snapshot: !!l.snapshot,
@@ -82,6 +93,9 @@ export async function lifecycleSupport(provider: string) {
 export async function runLifecycle(environmentId: string, action: LifecycleAction, arg?: string) {
   const env = await db.query.environments.findFirst({ where: eq(schema.environments.id, environmentId) });
   if (!env) throw new Error('Environment not found');
+  // Never pull an environment out from under a running agent.
+  if (env.projectId) assertIdle(env.projectId);
+  if (action === 'restore' && !env.snapshots.some((s) => s.id === arg)) throw new Error('Choose one of this environment’s snapshots');
   const engine = await getEngine();
   const plugin = engine.sandboxes.get(env.provider);
   const fn = plugin.lifecycle?.[action];
@@ -92,16 +106,16 @@ export async function runLifecycle(environmentId: string, action: LifecycleActio
   try {
     switch (action) {
       case 'stop':
-        await plugin.lifecycle!.stop!(env.externalId, config);
+        await plugin.lifecycle!.stop!(env.externalId, config, platform);
         if (env.projectId) await releaseProjectSandbox(env.projectId, 'forget');
         await db.update(schema.environments).set({ status: 'stopped', stoppedAt: new Date() }).where(eq(schema.environments.id, env.id));
         break;
       case 'start':
-        await plugin.lifecycle!.start!(env.externalId, config);
+        await plugin.lifecycle!.start!(env.externalId, config, platform);
         await db.update(schema.environments).set({ status: 'running', startedAt: new Date() }).where(eq(schema.environments.id, env.id));
         break;
       case 'snapshot': {
-        const snap = await plugin.lifecycle!.snapshot!(env.externalId, config, arg || `snapshot-${env.snapshots.length + 1}`);
+        const snap = await plugin.lifecycle!.snapshot!(env.externalId, config, platform, arg || `snapshot-${env.snapshots.length + 1}`);
         await db
           .update(schema.environments)
           .set({ snapshots: [...env.snapshots, snap] })
@@ -112,15 +126,18 @@ export async function runLifecycle(environmentId: string, action: LifecycleActio
       case 'restore':
         if (!arg) throw new Error('Choose a snapshot to restore');
         if (env.projectId) await releaseProjectSandbox(env.projectId, 'forget');
-        await plugin.lifecycle!.restore!(env.externalId, config, arg);
+        await plugin.lifecycle!.restore!(env.externalId, config, platform, arg);
         await db.update(schema.environments).set({ status: 'running' }).where(eq(schema.environments.id, env.id));
         break;
       case 'destroy':
         if (env.projectId) await releaseProjectSandbox(env.projectId, 'forget');
-        await plugin.lifecycle!.destroy!(env.externalId, config);
+        await plugin.lifecycle!.destroy!(env.externalId, config, platform);
         await db.update(schema.environments).set({ status: 'destroyed', stoppedAt: new Date() }).where(eq(schema.environments.id, env.id));
         if (env.projectId) {
-          await db.update(schema.projects).set({ sandboxRef: null, resumeState: null }).where(eq(schema.projects.id, env.projectId));
+          await db
+            .update(schema.projects)
+            .set({ sandboxRef: null, resumeState: null, provisionedAt: null })
+            .where(eq(schema.projects.id, env.projectId));
         }
         break;
     }

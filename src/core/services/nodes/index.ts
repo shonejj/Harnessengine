@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { isOnline } from '@/core/services/nodes/channel';
 
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+/** Placeholder owner while an enrollment is in progress. */
+export const CLAIMING = '00000000-0000-0000-0000-000000000000';
 
 export async function createEnrollmentToken(name: string, ttlHours = 24) {
   const token = randomBytes(24).toString('base64url');
@@ -20,6 +22,13 @@ export async function createEnrollmentToken(name: string, ttlHours = 24) {
 export async function enrollNode(token: string, name: string, info: Record<string, any>) {
   const row = await db.query.enrollmentTokens.findFirst({ where: eq(schema.enrollmentTokens.tokenHash, sha256(token)) });
   if (!row || row.usedByNode || row.expiresAt < new Date()) throw new Error('This install token is invalid, used or expired');
+  // Claim the token atomically so it can enroll exactly one server.
+  const claimed = await db
+    .update(schema.enrollmentTokens)
+    .set({ usedByNode: CLAIMING })
+    .where(and(eq(schema.enrollmentTokens.id, row.id), isNull(schema.enrollmentTokens.usedByNode)))
+    .returning();
+  if (!claimed.length) throw new Error('This install token was already used');
   const secret = randomBytes(32).toString('base64url');
   const [node] = await db
     .insert(schema.nodes)
@@ -44,6 +53,27 @@ export async function authNode(req: Request) {
   return (await db.query.nodes.findFirst({ where: eq(schema.nodes.secretHash, sha256(token)) })) ?? null;
 }
 
+/** Heartbeat from a server's long poll: last-seen, metrics and host info. */
+export async function recordHeartbeat(node: typeof schema.nodes.$inferSelect, metrics?: Record<string, number>, info?: Record<string, any>) {
+  await db
+    .update(schema.nodes)
+    .set({
+      lastSeenAt: new Date(),
+      metrics: metrics ?? node.metrics,
+      ...(info ? { info, hostname: info.hostname, os: info.os, arch: info.arch, agentVersion: info.agentVersion } : {}),
+    })
+    .where(eq(schema.nodes.id, node.id));
+}
+
+export async function deleteNode(id: string) {
+  await db.delete(schema.nodes).where(eq(schema.nodes.id, id));
+}
+
+export async function nodeOnline(id: string) {
+  const n = await db.query.nodes.findFirst({ where: eq(schema.nodes.id, id) });
+  return isOnline(n?.lastSeenAt ?? null);
+}
+
 export async function listNodes() {
   const rows = await db.query.nodes.findMany({ orderBy: desc(schema.nodes.createdAt) });
   return rows.map(({ secretHash, ...n }) => ({ ...n, online: isOnline(n.lastSeenAt) }));
@@ -55,7 +85,7 @@ export function agentPackageJson() {
   const pick = ['ai', '@ai-sdk/harness', '@ai-sdk/harness-claude-code', '@ai-sdk/harness-codex', '@ai-sdk/harness-github-copilot', '@ai-sdk/harness-opencode', '@ai-sdk/harness-pi', 'zod'];
   return {
     name: 'harnessengine-agent',
-    version: '0.2.0',
+    version: '0.3.0',
     private: true,
     type: 'module',
     main: 'agent.mjs',
@@ -74,7 +104,8 @@ export async function agentBundle() {
     format: 'esm',
     target: 'node20',
     write: false,
-    external: ['ai', '@ai-sdk/*', 'zod'],
+    // SDKs used only by control-plane plugins load lazily and are not installed on servers.
+    external: ['ai', '@ai-sdk/*', 'zod', 'e2b', '@e2b/*', '@aws-sdk/*', '@modelcontextprotocol/*', 'pg', 'drizzle-orm'],
     banner: { js: '// Harnessengine server agent – generated bundle' },
   });
   return (bundleCache = out.outputFiles[0].text);

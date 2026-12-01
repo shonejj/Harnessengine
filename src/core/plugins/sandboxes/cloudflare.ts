@@ -265,16 +265,18 @@ export const cloudflareSandbox: SandboxPlugin = {
       body: JSON.stringify({ env: options.env ?? {}, ports: options.ports ?? [] }),
     });
     const session = createSession(client, info);
-    // Snapshot-less provider: run the harness bootstrap recipe on first boot.
-    if (info.created && options.template) {
-      await options.template.prepare({ session, abortSignal: options.abortSignal });
+    // `created` = the container booted from a clean image (first start, or
+    // after a stop/idle timeout, which wipes the disk): bootstrap and
+    // re-provision.
+    if (info.created && options.bootstrap) {
+      await options.bootstrap.prepare({ session, abortSignal: options.abortSignal });
     }
-    return session;
+    return Object.assign(session, { meta: { fresh: info.created } });
   },
   async resume({ sandboxId }, c) {
     const client = new CloudflareSandboxClient(config(c), sandboxId);
-    const info = await client.json<{ cwd: string; ports: number[] }>('', { method: 'GET' });
-    return createSession(client, info);
+    const info = await client.json<{ cwd: string; ports: number[]; created?: boolean }>('', { method: 'GET' });
+    return Object.assign(createSession(client, info), { meta: { fresh: !!info.created } });
   },
   lifecycle: {
     async stop(id, c) {
@@ -283,14 +285,14 @@ export const cloudflareSandbox: SandboxPlugin = {
     async start(id, c) {
       await new CloudflareSandboxClient(config(c), id).json('', { method: 'PUT', body: '{}' });
     },
-    async snapshot(id, c, name) {
+    async snapshot(id, c, _ctx, name) {
       return new CloudflareSandboxClient(config(c), id).json('/snapshots', { method: 'POST', body: JSON.stringify({ name }) });
     },
-    async restore(id, c, snapshotId) {
+    async restore(id, c, _ctx, snapshotId) {
       await new CloudflareSandboxClient(config(c), id).json('/restore', { method: 'POST', body: JSON.stringify({ snapshotId }) });
     },
     async destroy(id, c) {
-      await new CloudflareSandboxClient(config(c), id).call('', { method: 'DELETE' });
+      await new CloudflareSandboxClient(config(c), id).json('', { method: 'DELETE' });
     },
   },
 };

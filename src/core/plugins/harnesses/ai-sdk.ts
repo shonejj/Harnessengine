@@ -2,11 +2,10 @@
  * Bridge from any AI SDK harness adapter (`@ai-sdk/harness-*`) to a
  * Harnessengine HarnessPlugin. This is the single place that talks to
  * `HarnessAgent`; every adapter-backed harness is just a call to
- * `defineAiSdkHarness({ ...metadata, load })`.
+ * `defineAiSdkHarness({ ...metadata, create })`.
  */
 import type { HarnessV1 } from '@ai-sdk/harness';
 import type { HarnessPlugin, HarnessRunContext, RunEvent } from '@/core/types';
-import { mcpFormats } from '@/core/plugins/harnesses/mcp-format';
 
 /** Port the in-sandbox bridge listens on (exposed by the sandbox plugin). */
 export const BRIDGE_PORT = 4000;
@@ -38,7 +37,7 @@ export function defineAiSdkHarness(meta: Metadata): HarnessPlugin {
       const harness = await create({
         auth: Object.keys(ctx.env).length ? ctx.env : 'auto',
         mcpServers: Object.keys(ctx.mcpServers).length
-          ? (mcpFormats[info.id] ?? ((x) => x))(ctx.mcpServers)
+          ? (info.formatMcp ?? ((x) => x))(ctx.mcpServers)
           : undefined,
       });
       yield* runWithHarnessAgent(ctx, harness, info.id, harnessOptions);
@@ -65,7 +64,7 @@ async function* runWithHarnessAgent(
 
   yield { type: 'status', status: 'provisioning', message: 'Preparing sandbox template' };
   const template = await agent.getSandboxTemplate();
-  const sandboxSession = await ctx.acquireSandbox({ ports: [BRIDGE_PORT], template });
+  const sandboxSession = await ctx.acquireSandbox({ ports: [BRIDGE_PORT], bootstrap: template });
   yield { type: 'status', status: 'sandbox-ready', message: sandboxSession.description };
 
   for (const skill of ctx.skills) yield { type: 'skill', name: skill.name, action: 'mounted' };

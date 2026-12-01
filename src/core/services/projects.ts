@@ -1,6 +1,7 @@
 import { desc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { getEngine } from '@/core/engine';
+import { assertIdle } from '@/core/services/run-locks';
 import { setProjectSkills, skillIdsByName } from '@/core/services/skills/library';
 import { setProjectConnectors } from '@/core/services/connectors';
 import { agentStatuses, sandboxConfig } from '@/core/services/settings/credentials';
@@ -75,7 +76,16 @@ export async function createProject(input: CreateProjectInput) {
   const harnessId = input.harnessId || engine.defaults.harness;
   const sandboxProvider = input.sandboxProvider || engine.defaults.sandbox;
   engine.harnesses.get(harnessId);
-  engine.sandboxes.get(sandboxProvider);
+  const sandbox = engine.sandboxes.get(sandboxProvider);
+  if (sandbox.kind === 'server' && !input.nodeId) throw new Error('Pick which server this project should run on');
+  const health = sandbox.status(await sandboxConfig(sandboxProvider));
+  if (!health.ready) throw new Error(`${sandbox.name} is not available: ${health.reason}`);
+  const template = engine.templates.get(input.templateId || 'blank');
+  // Only versions the template declares (they end up in scripts and image tags).
+  if (input.templateVersion && !template.versions.some((v) => v.id === input.templateVersion)) {
+    throw new Error(`${template.name} has no version "${input.templateVersion}"`);
+  }
+  if (input.repoUrl) assertRepoUrl(input.repoUrl);
   const [project] = await db
     .insert(schema.projects)
     .values({
@@ -88,7 +98,7 @@ export async function createProject(input: CreateProjectInput) {
       nodeId: input.nodeId || null,
       modelProviderId: input.modelProviderId || null,
       repoUrl: input.repoUrl || null,
-      templateId: input.templateId && engine.templates.find(input.templateId) ? input.templateId : 'blank',
+      templateId: template.id,
       templateVersion: input.templateVersion || null,
     })
     .returning();
@@ -97,7 +107,16 @@ export async function createProject(input: CreateProjectInput) {
   return toPublic(project);
 }
 
+/** Repositories are cloned with git over https or ssh only. */
+export function assertRepoUrl(url: string) {
+  if (!/^(https?:\/\/|ssh:\/\/|git:\/\/|git@[\w.-]+:)[^\s'"\\]+$/.test(url)) {
+    throw new Error('Use an https://, ssh:// or git@host: repository URL');
+  }
+}
+
 export async function updateProject(id: string, patch: Partial<CreateProjectInput>) {
+  // Switching agents while one is running would hand its session to the wrong runtime.
+  if (patch.harnessId) assertIdle(id);
   const engine = await getEngine();
   if (patch.harnessId) engine.harnesses.get(patch.harnessId);
   const values: Partial<typeof schema.projects.$inferInsert> = { updatedAt: new Date() };
@@ -117,6 +136,7 @@ export async function updateProject(id: string, patch: Partial<CreateProjectInpu
 
 /** Delete a project and tear down its environment (best effort). */
 export async function deleteProject(id: string) {
+  assertIdle(id);
   const { projectEnvironment, runLifecycle } = await import('./environments');
   const env = await projectEnvironment(id);
   const engine = await getEngine();
@@ -135,14 +155,22 @@ export async function projectEvents(projectId: string, afterId = 0, limit = 2000
   });
 }
 
+/** Plugin metadata without its functions (safe to send to the browser). */
+function dataOnly<T extends object>(o: T) {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v !== 'function')) as {
+    [K in keyof T as T[K] extends (...a: any[]) => any ? never : K]: T[K];
+  };
+}
+
 export async function registrySnapshot() {
   const engine = await getEngine();
   const statuses = await agentStatuses();
   const sandboxes = await Promise.all(
-    engine.sandboxes.list().map(async ({ create, resume, status, lifecycle, ...s }) => ({
-      ...s,
+    engine.sandboxes.list().map(async ({ status, lifecycle, ...s }) => ({
+      ...dataOnly(s),
       status: status(await sandboxConfig(s.id)),
       lifecycle: {
+        stopLabel: s.stopLabel,
         stop: !!lifecycle?.stop,
         start: !!lifecycle?.start,
         snapshot: !!lifecycle?.snapshot,
@@ -153,7 +181,7 @@ export async function registrySnapshot() {
   );
   return {
     defaults: engine.defaults,
-    harnesses: engine.harnesses.list().map(({ run, status, ...h }) => ({ ...h, status: statuses[h.id] })),
+    harnesses: engine.harnesses.list().map((h) => ({ ...dataOnly(h), status: statuses[h.id] })),
     sandboxes,
     skillSources: engine.skillSources.list().map(({ search, resolve, ...s }) => s),
     templates: engine.templates.list().map((t) => ({

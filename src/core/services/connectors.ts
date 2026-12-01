@@ -1,7 +1,9 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { deleteSecret, getSecrets, setSecret } from '@/core/services/settings/secrets';
-import { connectorTemplate } from '@/core/plugins/connectors';
+import { getEngine } from '@/core/engine';
+
+const connectorTemplate = async (id: string) => (await getEngine()).connectors.find(id);
 import type { McpServerConfig } from '@/core/types';
 
 export async function listConnectors() {
@@ -13,7 +15,7 @@ async function values(c: typeof schema.connectors.$inferSelect) {
 }
 
 export async function saveConnector(input: { id?: string; template: string; name?: string; values: Record<string, string> }) {
-  const t = connectorTemplate(input.template);
+  const t = await connectorTemplate(input.template);
   if (!t) throw new Error('Unknown connector');
   const plain: Record<string, string> = {};
   for (const f of t.fields) if (!f.secret && input.values[f.name] !== undefined) plain[f.name] = input.values[f.name];
@@ -34,7 +36,7 @@ export async function saveConnector(input: { id?: string; template: string; name
 
 export async function deleteConnector(id: string) {
   const t = await db.query.connectors.findFirst({ where: eq(schema.connectors.id, id) });
-  if (t) for (const f of connectorTemplate(t.template)?.fields ?? []) await deleteSecret(`connector:${id}:${f.name}`);
+  if (t) for (const f of (await connectorTemplate(t.template))?.fields ?? []) await deleteSecret(`connector:${id}:${f.name}`);
   await db.delete(schema.connectors).where(eq(schema.connectors.id, id));
 }
 
@@ -48,7 +50,7 @@ export async function projectConnectorRuntime(projectId: string) {
   const mcpServers: Record<string, McpServerConfig> = {};
   const env: Record<string, string> = {};
   for (const c of rows.filter((r) => r.enabled)) {
-    const t = connectorTemplate(c.template);
+    const t = await connectorTemplate(c.template);
     if (!t) continue;
     const v = await values(c);
     const server = t.mcp?.(v);
@@ -67,7 +69,7 @@ export async function setProjectConnectors(projectId: string, ids: string[]) {
 export async function testConnector(id: string) {
   const c = await db.query.connectors.findFirst({ where: eq(schema.connectors.id, id) });
   if (!c) throw new Error('Connector not found');
-  const t = connectorTemplate(c.template)!;
+  const t = (await connectorTemplate(c.template))!;
   const server = t.mcp?.(await values(c));
   let status = 'ok';
   let message = '';
@@ -106,4 +108,13 @@ export async function testConnector(id: string) {
     .set({ status, statusMessage: message, tools, checkedAt: new Date() })
     .where(eq(schema.connectors.id, id));
   return { status, message, tools };
+}
+
+export async function setConnectorEnabled(id: string, enabled: boolean) {
+  await db.update(schema.connectors).set({ enabled: enabled ? 1 : 0 }).where(eq(schema.connectors.id, id));
+}
+
+/** Catalog for the UI (functions stripped). */
+export async function connectorCatalog() {
+  return (await getEngine()).connectors.list().map(({ mcp, env, ...t }) => t);
 }

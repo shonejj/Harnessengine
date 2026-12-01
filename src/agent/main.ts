@@ -9,16 +9,19 @@
  * Env: MASTER_URL, ENROLL_TOKEN (first start only), NODE_NAME, WORK_DIR
  */
 import { exec as execCb, execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { builtinHarnesses } from '@/core/plugins/harnesses';
+import config from '../../harnessengine.config';
+import { createEngine } from '@/core/engine';
 import { baseEnv, createLocalSession, freePort } from '@/core/plugins/sandboxes/local-session';
 import type { HarnessRunContext, RunEvent, SandboxSession } from '@/core/types';
 
-const AGENT_VERSION = '0.2.0';
+const AGENT_VERSION = '0.3.0';
+/** Same plugins as the control plane (harnessengine.config.ts). */
+const engine = createEngine(config);
 const sh = promisify(execCb);
 const shFile = promisify(execFile);
 
@@ -90,7 +93,8 @@ async function metrics() {
 
 /* ----------------------------- workspaces ---------------------------- */
 
-const wsDir = (ws: string) => join(WORKSPACES, String(ws).replace(/[^\w.-]/g, '_'));
+const safe = (s: string) => String(s).replace(/[^\w.-]/g, '_');
+const wsDir = (ws: string) => join(WORKSPACES, safe(ws));
 function inside(ws: string, p = '.') {
   const root = wsDir(ws);
   const full = isAbsolute(p) ? resolve(p) : resolve(root, p);
@@ -117,10 +121,12 @@ const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
   },
   async 'workspace.destroy'({ workspace }) {
     rmSync(wsDir(workspace), { recursive: true, force: true });
+    rmSync(join(HOMES, safe(workspace)), { recursive: true, force: true });
+    rmSync(join(SNAPSHOTS, safe(workspace)), { recursive: true, force: true });
     return { ok: true };
   },
   async 'workspace.snapshot'({ workspace, name }) {
-    const dir = join(SNAPSHOTS, workspace);
+    const dir = join(SNAPSHOTS, safe(workspace));
     mkdirSync(dir, { recursive: true });
     const id = `${Date.now()}`;
     const file = join(dir, `${id}.tgz`);
@@ -128,10 +134,15 @@ const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
     return { id, name, createdAt: new Date().toISOString(), size: statSync(file).size };
   },
   async 'workspace.restore'({ workspace, snapshotId }) {
-    const file = join(SNAPSHOTS, workspace, `${snapshotId}.tgz`);
+    const file = join(SNAPSHOTS, safe(workspace), `${safe(snapshotId)}.tgz`);
+    if (!existsSync(file)) throw new Error('Snapshot not found on this server');
+    // Extract next to the workspace first; swap only when that worked.
+    const staging = `${wsDir(workspace)}.restoring`;
+    rmSync(staging, { recursive: true, force: true });
+    mkdirSync(staging, { recursive: true });
+    await shFile('tar', ['-xzf', file, '-C', staging]);
     rmSync(wsDir(workspace), { recursive: true, force: true });
-    mkdirSync(wsDir(workspace), { recursive: true });
-    await shFile('tar', ['-xzf', file, '-C', wsDir(workspace)]);
+    renameSync(staging, wsDir(workspace));
     return { ok: true };
   },
   async exec({ workspace, command, cwd, env }) {
@@ -192,16 +203,20 @@ const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
     return { ok: true };
   },
   async run(p, commandId) {
-    const harness = builtinHarnesses.find((h) => h.id === p.harnessId);
-    if (!harness) throw new Error(`This server does not have the "${p.harnessId}" agent`);
+    const harness = engine.harnesses.find(p.harnessId);
+    if (!harness) throw new Error(`This server's agent version does not include "${p.harnessId}" – reinstall it from the dashboard`);
     const controller = new AbortController();
     running.set(commandId, controller);
     const queue: unknown[] = [];
-    const flush = async () => {
-      if (!queue.length) return;
-      const events = queue.splice(0, queue.length);
-      await api('/api/agent/events', { commandId, events }).catch((e) => log('event push failed', e.message));
-    };
+    // Flushes are chained so batches arrive in order, and the final result is
+    // only posted after the last batch (see handle()).
+    let chain = Promise.resolve();
+    const flush = () =>
+      (chain = chain.then(async () => {
+        if (!queue.length) return;
+        const events = queue.splice(0, queue.length);
+        await api('/api/agent/events', { commandId, events }).catch((e) => log('event push failed', e.message));
+      }));
     const timer = setInterval(flush, 250);
     try {
       const ctx: HarnessRunContext = {

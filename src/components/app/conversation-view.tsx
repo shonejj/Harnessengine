@@ -42,6 +42,18 @@ function summary(input: unknown) {
   return typeof v === 'string' ? v : undefined;
 }
 
+/** Consecutive text chunks (stored in ~400 ms batches) render as one message. */
+function mergeText(events: StreamMsg[]): StreamMsg[] {
+  const out: StreamMsg[] = [];
+  for (const e of events) {
+    const prev = out[out.length - 1];
+    if (e.payload.type === 'text' && prev?.payload.type === 'text') {
+      out[out.length - 1] = { ...prev, payload: { type: 'text', text: prev.payload.text + e.payload.text } };
+    } else out.push(e);
+  }
+  return out;
+}
+
 function AssistantTurn({ events, live }: { events: StreamMsg[]; live: boolean }) {
   const results = new Map<string, Extract<RunEvent, { type: 'tool-result' }>>();
   for (const e of events) if (e.payload.type === 'tool-result') results.set(e.payload.toolCallId, e.payload);
@@ -51,7 +63,7 @@ function AssistantTurn({ events, live }: { events: StreamMsg[]; live: boolean })
 
   return (
     <Message from="assistant">
-      <MessageContent className="w-full max-w-full">
+      <MessageContent className="w-full max-w-full min-w-0 [overflow-wrap:anywhere]">
         {skills.length > 0 && (
           <Task defaultOpen={false} className="mb-1">
             <TaskTrigger title={`Loaded ${skills.length} skill${skills.length > 1 ? 's' : ''}`} />
@@ -65,7 +77,7 @@ function AssistantTurn({ events, live }: { events: StreamMsg[]; live: boolean })
             </TaskContent>
           </Task>
         )}
-        {events.map((e) => {
+        {mergeText(events).map((e) => {
           const p = e.payload;
           switch (p.type) {
             case 'text':
@@ -83,14 +95,15 @@ function AssistantTurn({ events, live }: { events: StreamMsg[]; live: boolean })
               const s = summary(p.input);
               const setupTitle = p.toolName === 'Setup' ? String((p.input as { title?: string })?.title ?? 'Setting up') : null;
               return (
-                <Tool key={e.id} defaultOpen={false} className="mb-0">
+                <Tool key={e.id} defaultOpen={false} className="mb-0 w-full min-w-0 max-w-full">
                   <ToolHeader
+                    className="min-w-0 [&>div]:min-w-0 [&>div>span:nth-child(2)]:truncate"
                     type="dynamic-tool"
                     toolName={p.toolName}
                     title={setupTitle ?? `${FRIENDLY[p.toolName] ?? p.toolName}${s ? ` · ${s.length > 70 ? s.slice(0, 70) + '…' : s}` : ''}`}
                     state={r ? (r.isError ? 'output-error' : 'output-available') : 'input-available'}
                   />
-                  <ToolContent>
+                  <ToolContent className="min-w-0 [&_pre]:whitespace-pre-wrap [&_pre]:[overflow-wrap:anywhere]">
                     <ToolInput input={p.input} />
                     {r && <ToolOutput output={r.isError ? undefined : <pre className="whitespace-pre-wrap p-3 font-mono text-xs">{out}</pre>} errorText={r.isError ? out : undefined} />}
                   </ToolContent>
@@ -202,7 +215,7 @@ export function ConversationView({
             <ConversationEmptyState title="No tasks yet" description="Describe what you want and the agent will get started." />
           ) : (
             ordered.map((r) => (
-              <div key={r.id} className="grid gap-4">
+              <div key={r.id} className="grid min-w-0 grid-cols-1 gap-4">
                 <Message from="user">
                   <MessageContent>{r.prompt}</MessageContent>
                 </Message>

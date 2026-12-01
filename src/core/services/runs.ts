@@ -1,8 +1,12 @@
 /**
  * Runs one prompt turn for a project:
- *   project → SandboxPlugin (one VM per project session)
- *           → HarnessPlugin (Claude Code / Codex / Copilot / …) with the project's skills
+ *   project → environment (one per project) → provisioning (once per environment)
+ *           → HarnessPlugin with skills, connectors and credentials
  *           → normalized RunEvents → Postgres (run_events) + live bus (SSE)
+ *
+ * Where the agent executes is the sandbox plugin's declared `execution`:
+ * `control-plane` runs it here; `node` sends the turn to the self-hosted
+ * server that holds the workspace.
  */
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
@@ -10,30 +14,26 @@ import { getEngine } from '@/core/engine';
 import { projectAgentSkills } from '@/core/services/skills/library';
 import { resolveAgentEnv } from '@/core/services/settings/credentials';
 import { projectConnectorRuntime } from '@/core/services/connectors';
-import { projectEnvironment, recordEnvironment, touchEnvironment } from '@/core/services/environments';
 import { runOnNode } from '@/core/services/nodes/channel';
+import { nodeOnline } from '@/core/services/nodes';
 import type { RunEvent, RunStatus } from '@/core/types';
 import { agentNotes, projectTemplate, provisionWorkspace } from '@/core/services/provision';
-import { createNodeSession } from '@/core/plugins/sandboxes/server-session';
-import { sendCommand } from '@/core/services/nodes/channel';
 import { publish } from '@/core/services/bus';
 import { acquireProjectSandbox, sandboxIdFor } from '@/core/services/sandbox-pool';
+import { acquireRunLock, releaseRunLock } from '@/core/services/run-locks';
 
-const g = globalThis as unknown as { __heActive?: Map<string, AbortController> };
-const active = g.__heActive ?? (g.__heActive = new Map());
+export { cancelRun, isRunning } from '@/core/services/run-locks';
 
-export function isRunning(projectId: string) {
-  return active.has(projectId);
-}
-
-export function cancelRun(projectId: string) {
-  active.get(projectId)?.abort(new Error('Cancelled by user'));
-}
+/** How long a cancelled run may take to let go of its environment. */
+const CANCEL_GRACE_MS = 60_000;
 
 export async function startRun(projectId: string, prompt: string) {
-  if (active.has(projectId)) throw new Error('A run is already in progress for this project');
+  const controller = acquireRunLock(projectId); // synchronous: no two runs per project
   const project = await db.query.projects.findFirst({ where: eq(schema.projects.id, projectId) });
-  if (!project) throw new Error('Project not found');
+  if (!project) {
+    releaseRunLock(projectId, controller);
+    throw new Error('Project not found');
+  }
 
   const [run] = await db
     .insert(schema.runs)
@@ -46,9 +46,7 @@ export async function startRun(projectId: string, prompt: string) {
     })
     .returning();
 
-  const controller = new AbortController();
-  active.set(projectId, controller);
-  void execute(project, run, controller).finally(() => active.delete(projectId));
+  void execute(project, run, controller).finally(() => releaseRunLock(projectId, controller));
   return run;
 }
 
@@ -62,6 +60,7 @@ async function execute(
   let usage: Record<string, number> = {};
   let lastError: string | null = null;
   let finished = false;
+  let settled: Promise<void> = Promise.resolve();
 
   const persist = async (event: RunEvent) => {
     const [row] = await db
@@ -102,9 +101,13 @@ async function execute(
     if (!health.ready) throw new Error(`${harness.name} is not set up yet: ${health.reason}`);
     const skills = await projectAgentSkills(project.id);
     const plugin = engine.sandboxes.get(project.sandboxProvider);
+    // A cancelled run must not overwrite the session state of the next one.
     const saveResumeState = async (state: unknown) => {
+      if (controller.signal.aborted) return;
       await db.update(schema.projects).set({ resumeState: state as object }).where(eq(schema.projects.id, project.id));
     };
+    // Provisioning status events also update the run's status.
+    const emit = (e: RunEvent) => (e.type === 'status' ? setStatus(e.status, e.message) : persist(e));
 
     const where = plugin.kind === 'server' ? 'your server' : plugin.name;
     await setStatus(
@@ -112,16 +115,16 @@ async function execute(
       `${harness.name} on ${where} · ${skills.length} skills · ${Object.keys(connectors.mcpServers).length} connectors`,
     );
 
-    // Projects on a self-hosted server (or an EC2 VM running our agent) run the
-    // agent *on* that machine; everything else runs here against the sandbox.
     const stack = await projectTemplate(project);
-    let existingEnv = await projectEnvironment(project.id);
-    if (plugin.id === 'aws' && !existingEnv) {
-      await persist({ type: 'log', level: 'info', message: 'Launching an EC2 VM and installing the agent (1–3 minutes)…' });
-      await acquireProjectSandbox(project, { abortSignal: controller.signal, stack: { template: stack.template, version: stack.version } });
-      existingEnv = await projectEnvironment(project.id);
-    }
-    const nodeId = plugin.kind === 'server' ? project.nodeId : existingEnv?.nodeId;
+    const acquire = async (opts: Parameters<typeof acquireProjectSandbox>[1] = {}) => {
+      const session = await acquireProjectSandbox(project, {
+        ...opts,
+        abortSignal: controller.signal,
+        stack: { template: stack.template, version: stack.version },
+      });
+      await provisionWorkspace(session, project, emit, { githubToken: env.GITHUB_TOKEN, signal: controller.signal });
+      return session;
+    };
     const payload = {
       projectId: project.id,
       runId: run.id,
@@ -133,41 +136,24 @@ async function execute(
       skills,
       env,
       mcpServers: connectors.mcpServers,
-      repoUrl: project.repoUrl,
       resumeState: project.resumeState ?? undefined,
     };
 
     let stream: AsyncIterable<RunEvent>;
-    if (nodeId) {
-      if (!project.sandboxRef) {
-        const ref = `${nodeId}/${payload.workspace}`;
-        await db.update(schema.projects).set({ sandboxRef: ref }).where(eq(schema.projects.id, project.id));
-        await recordEnvironment({ projectId: project.id, provider: project.sandboxProvider, externalId: ref, nodeId });
-      } else await touchEnvironment(project.id);
-      // Provision over the control channel, then run the agent on the server.
-      await sendCommand(nodeId, 'workspace.ensure', { workspace: payload.workspace }, { timeoutMs: 60_000 }).result;
-      await provisionWorkspace(createNodeSession(nodeId, payload.workspace), project, persist, { githubToken: env.GITHUB_TOKEN });
-      stream = runOnNode(nodeId, payload, controller.signal, saveResumeState);
+    if (plugin.execution === 'node') {
+      if (!project.sandboxRef) await setStatus('provisioning', `Preparing ${plugin.name}`);
+      const session = await acquire();
+      const nodeId = session.meta?.nodeId;
+      if (!nodeId) throw new Error(`${plugin.name} did not report which server holds the workspace`);
+      stream = runOnNode(nodeId, { ...payload, workspace: session.id.slice(nodeId.length + 1) }, controller.signal, saveResumeState, () => nodeOnline(nodeId));
     } else {
-      stream = harness.run({
-        ...payload,
-        sessionId: project.id,
-        acquireSandbox: async (opts) => {
-          const session = await acquireProjectSandbox(project, {
-            ...opts,
-            abortSignal: controller.signal,
-            stack: { template: stack.template, version: stack.version },
-          });
-          await provisionWorkspace(session, project, persist, { githubToken: env.GITHUB_TOKEN });
-          return session;
-        },
-        saveResumeState,
-        abortSignal: controller.signal,
-      });
+      stream = harness.run({ ...payload, sessionId: project.id, acquireSandbox: acquire, saveResumeState, abortSignal: controller.signal });
     }
 
     let lastFlush = Date.now();
-    for await (const event of untilAborted(stream, controller.signal)) {
+    const events = untilAborted(stream, controller.signal);
+    settled = events.settled;
+    for await (const event of events) {
       if (event.type === 'text' || event.type === 'reasoning') {
         if (textBuffer && textBuffer.type !== event.type) await flush();
         textBuffer ??= { type: event.type, text: '' };
@@ -210,25 +196,39 @@ async function execute(
     await persist({ type: 'log', level: 'error', message }).catch(() => {});
     await setStatus(controller.signal.aborted ? 'cancelled' : 'failed', message).catch(() => {});
   }
+  // Keep the project locked until a cancelled agent has really let go (bounded).
+  await Promise.race([settled, new Promise((r) => setTimeout(r, CANCEL_GRACE_MS))]);
 }
 
 /**
  * Iterate a run's events, but stop waiting as soon as the run is cancelled –
  * an agent that hangs (e.g. retrying an unreachable API) must not block Stop.
+ * `settled` resolves once the underlying stream has actually closed.
  */
-async function* untilAborted<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
+function untilAborted<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncIterable<T> & { settled: Promise<void> } {
   const it = source[Symbol.asyncIterator]();
+  let markSettled!: () => void;
+  const settled = new Promise<void>((r) => (markSettled = r));
   const aborted = new Promise<'aborted'>((r) => {
     if (signal.aborted) r('aborted');
     signal.addEventListener('abort', () => r('aborted'), { once: true });
   });
-  try {
-    for (;;) {
-      const next = await Promise.race([it.next(), aborted]);
-      if (next === 'aborted' || next.done) return;
-      yield next.value;
+  async function* gen() {
+    let done = false;
+    try {
+      for (;;) {
+        const next = await Promise.race([it.next(), aborted]);
+        if (next === 'aborted') return;
+        if (next.done) {
+          done = true;
+          return;
+        }
+        yield next.value;
+      }
+    } finally {
+      if (done) markSettled();
+      else Promise.resolve(it.return?.(undefined)).then(markSettled, markSettled);
     }
-  } finally {
-    void it.return?.(undefined)?.catch?.(() => {});
   }
+  return Object.assign(gen(), { settled });
 }

@@ -1,4 +1,4 @@
-import { getSetting } from '@/core/services/settings/store';
+import { getSetting, setSetting } from '@/core/services/settings/store';
 
 export interface GeneralSettings {
   publicUrl?: string;
@@ -19,4 +19,8 @@ export async function publicUrl(req?: Request) {
     if (host) return `${proto}://${host}`;
   }
   return 'http://localhost:3000';
+}
+
+export async function saveGeneral(g: GeneralSettings) {
+  await setSetting('general', { publicUrl: g.publicUrl || undefined, workspaceName: g.workspaceName || undefined });
 }

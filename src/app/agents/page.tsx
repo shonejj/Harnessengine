@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 import { registrySnapshot } from '@/core/services/projects';
-import { PROVIDER_KINDS } from '@/core/services/settings/providers';
+import { PROVIDER_KINDS } from '@/core/services/settings/model-providers';
 import { Page, PageHeader, Pill, ProviderMark } from '@/components/app/common';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export default async function AgentsPage() {
       />
       <div className="grid gap-4 lg:grid-cols-2">
         {r.harnesses.map((h) => {
-          const providers = PROVIDER_KINDS.filter((k) => k.agents.includes(h.id)).map((k) => k.label);
+          const providers = PROVIDER_KINDS.filter((k) => h.modelProviders?.includes(k.kind)).map((k) => k.label);
           return (
             <div key={h.id} className="flex flex-col rounded-xl border bg-card p-6 shadow-xs">
               <div className="flex items-start gap-3">
@@ -66,17 +66,19 @@ export default async function AgentsPage() {
       <div className="mt-8 rounded-xl border bg-brand-50 p-6">
         <div className="font-semibold text-brand-900">Add another agent</div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Any agent with an AI SDK harness adapter (Cursor, Grok Build, Deep Agents, or anything speaking ACP) plugs in with a few lines in{' '}
-          <code className="rounded bg-white px-1 font-mono text-xs">harnessengine.config.ts</code>.
+          Any agent with an AI SDK harness adapter (Cursor, Grok Build, Deep Agents, or anything speaking ACP) plugs in by adding it to the{' '}
+          <code className="rounded bg-white px-1 font-mono text-xs">harnesses</code> list in <code className="rounded bg-white px-1 font-mono text-xs">harnessengine.config.ts</code>. It then works in every environment, including your own servers.
         </p>
-        <pre className="mt-4 overflow-x-auto rounded-lg bg-brand-900 p-4 font-mono text-xs leading-relaxed text-blue-50">{`plugins: [
-  (engine) => engine.harnesses.register(defineAiSdkHarness({
-    id: 'cursor', name: 'Cursor Agent', vendor: 'Anysphere', tagline: '…',
+        <pre className="mt-4 overflow-x-auto rounded-lg bg-brand-900 p-4 font-mono text-xs leading-relaxed text-blue-50">{`// harnessengine.config.ts
+harnesses: [
+  ...builtinHarnesses,
+  defineAiSdkHarness({
+    id: 'cursor', name: 'Cursor Agent', vendor: 'Anysphere', tagline: 'Cursor’s agent in the terminal.',
     runtimeLocation: 'sandbox-acp', credentials: ['CURSOR_API_KEY'], models: [],
     capabilities: { customTools: true, customSkills: true, structuredOutput: false, toolApproval: false, imageInput: true },
     create: async (s) => (await import('@ai-sdk/harness-cursor')).createCursor(s),
-  })),
-]`}</pre>
+  }),
+],`}</pre>
       </div>
     </Page>
   );

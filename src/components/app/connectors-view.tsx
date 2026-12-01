@@ -3,7 +3,7 @@ import { TimeAgo } from '@/components/app/time-ago';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, PlugZapIcon, Trash2Icon, XCircleIcon } from 'lucide-react';
-import type { ConnectorTemplate } from '@/core/plugins/connectors';
+import type { ConnectorTemplate } from '@/core/types';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';

@@ -1,32 +1,21 @@
 /**
- * The engine: three registries plus defaults. Built once from
- * `harnessengine.config.ts`. Plugins are functions that receive the engine
- * and register whatever they bring.
+ * The engine: one registry per plugin kind, built once from
+ * `harnessengine.config.ts`. To add a plugin, add it to the matching array in
+ * the config file.
  */
-import type { HarnessPlugin, SandboxPlugin, SkillSource, TemplatePlugin } from '@/core/types';
+import type { ConnectorTemplate, HarnessPlugin, SandboxPlugin, SkillSource, TemplatePlugin } from '@/core/types';
 
 /** A tiny typed registry; one per plugin kind. */
 export class Registry<T extends { id: string }> {
   private readonly items = new Map<string, T>();
 
-  constructor(readonly kind: string) {}
-
-  register(item: T): this {
-    this.items.set(item.id, item);
-    return this;
-  }
-
-  unregister(id: string): boolean {
-    return this.items.delete(id);
+  constructor(readonly kind: string, items: T[] = []) {
+    for (const item of items) this.items.set(item.id, item);
   }
 
   get(id: string): T {
     const item = this.items.get(id);
-    if (!item) {
-      throw new Error(
-        `Unknown ${this.kind} "${id}". Registered: ${[...this.items.keys()].join(', ') || '(none)'}`,
-      );
-    }
+    if (!item) throw new Error(`Unknown ${this.kind} "${id}". Registered: ${[...this.items.keys()].join(', ') || '(none)'}`);
     return item;
   }
 
@@ -39,45 +28,35 @@ export class Registry<T extends { id: string }> {
   }
 }
 
-
+export interface EngineConfig {
+  harnesses: HarnessPlugin[];
+  sandboxes: SandboxPlugin[];
+  templates: TemplatePlugin[];
+  skillSources: SkillSource[];
+  connectors: ConnectorTemplate[];
+  defaults?: Partial<Engine['defaults']>;
+}
 
 export interface Engine {
   harnesses: Registry<HarnessPlugin>;
   sandboxes: Registry<SandboxPlugin>;
-  skillSources: Registry<SkillSource>;
   templates: Registry<TemplatePlugin>;
+  skillSources: Registry<SkillSource>;
+  connectors: Registry<ConnectorTemplate>;
   defaults: { harness: string; sandbox: string; skills: string[] };
 }
 
-export type EnginePlugin = (engine: Engine) => void;
-
-export interface EngineConfig {
-  harnesses?: HarnessPlugin[];
-  sandboxes?: SandboxPlugin[];
-  skillSources?: SkillSource[];
-  templates?: TemplatePlugin[];
-  plugins?: EnginePlugin[];
-  defaults?: Partial<Engine['defaults']>;
-}
-
-export function defineConfig(config: EngineConfig): EngineConfig {
-  return config;
-}
+export const defineConfig = (config: EngineConfig) => config;
 
 export function createEngine(config: EngineConfig): Engine {
-  const engine: Engine = {
-    harnesses: new Registry<HarnessPlugin>('harness'),
-    sandboxes: new Registry<SandboxPlugin>('sandbox'),
-    skillSources: new Registry<SkillSource>('skill source'),
-    templates: new Registry<TemplatePlugin>('template'),
+  return {
+    harnesses: new Registry('harness', config.harnesses),
+    sandboxes: new Registry('sandbox', config.sandboxes),
+    templates: new Registry('template', config.templates),
+    skillSources: new Registry('skill source', config.skillSources),
+    connectors: new Registry('connector', config.connectors),
     defaults: { harness: 'demo', sandbox: 'local', skills: [], ...config.defaults },
   };
-  config.harnesses?.forEach((h) => engine.harnesses.register(h));
-  config.sandboxes?.forEach((s) => engine.sandboxes.register(s));
-  config.skillSources?.forEach((s) => engine.skillSources.register(s));
-  config.templates?.forEach((t) => engine.templates.register(t));
-  config.plugins?.forEach((p) => p(engine));
-  return engine;
 }
 
 let instance: Engine | undefined;

@@ -22,27 +22,30 @@ await page.goto(base);
 await shot('01-projects.png');
 
 await page.goto(`${base}/projects/new`);
-await page.fill('#task', 'Build a landing page UI for our invoicing product with pricing and a waitlist form');
-await page.fill('#name', 'Invoicing launch page');
+await page.fill('#task', 'Add an endpoint that exports invoices as CSV, with tests');
+await page.fill('#name', 'Invoice exports');
+await page.getByRole('button', { name: /\.NET Web API/ }).click();
+await page.locator('select').first().selectOption('9.0');
 await page.waitForTimeout(1200);
 await shot('02-new-project.png', { fullPage: true });
 
-const git = byName('Acme pricing page');
-if (git) {
-  await page.goto(`${base}/projects/${git.id}`);
-  await page.waitForSelector('text=Loaded');
-  await page.locator('button:has-text("Ran a command")').first().click();
+const dotnet = byName('Orders API (.NET)');
+if (dotnet) {
+  await page.goto(`${base}/projects/${dotnet.id}`);
+  await page.waitForSelector('text=Checking the .NET toolchain');
+  await page.locator('button:has-text("Creating the .NET Web API starter")').first().click();
+  await page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const scroller = [log, ...(log?.querySelectorAll('div') ?? [])].find((el) => el && el.scrollHeight > el.clientHeight + 10);
+    scroller?.scrollTo({ top: 0 });
+  });
   await shot('03-conversation.png');
-  await page.goto(`${base}/projects/${git.id}?tab=files`);
-  await page.waitForSelector('text=Pricing.tsx');
-  await page.locator('text=Pricing.tsx').first().click();
-  await page.waitForSelector('text=formatPrice');
+  await page.goto(`${base}/projects/${dotnet.id}?tab=files`);
+  await page.waitForSelector('text=Program.cs');
+  await page.locator('[role="tabpanel"][data-state="active"]').getByText('Program.cs').first().click();
+  await page.waitForSelector('text=WebApplication');
   await shot('04-files.png');
-}
-
-const srv = byName('Billing portal refresh');
-if (srv) {
-  await page.goto(`${base}/projects/${srv.id}?tab=environment`);
+  await page.goto(`${base}/projects/${dotnet.id}?tab=environment`);
   await shot('05-project-environment.png');
 }
 
