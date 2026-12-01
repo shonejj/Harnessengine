@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "harnessengine-sandbox",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // One Container (lightweight VM) per Durable Object instance = per project session.
+  "containers": [
+    {
+      "class_name": "Sandbox",
+      "image": "./Dockerfile",
+      "instance_type": "standard-1",
+      "max_instances": 200
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "class_name": "Sandbox", "name": "SANDBOX" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }],
+  "vars": {
+    // Minutes of inactivity before the VM is stopped (state in /workspace is lost
+    // unless you add a DirectoryBackup to R2 – see README).
+    "IDLE_MINUTES": "20"
+  }
+  // Secret: wrangler secret put GATEWAY_TOKEN
+}

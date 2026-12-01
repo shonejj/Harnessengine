@@ -1,0 +1,46 @@
+{
+  "name": "harnessengine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Modular UI layer over agent harnesses (Claude Code, Codex, Copilot, OpenCode, Pi) running in per-project microVM sandboxes, with a skill finder.",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "db:push": "drizzle-kit push",
+    "db:seed": "tsx src/db/seed.ts",
+    "db:setup": "npm run db:push && npm run db:seed"
+  },
+  "dependencies": {
+    "@ai-sdk/harness": "^1.0.198",
+    "@ai-sdk/harness-claude-code": "^1.0.202",
+    "@ai-sdk/harness-codex": "^1.0.200",
+    "@ai-sdk/harness-github-copilot": "^1.0.95",
+    "@ai-sdk/harness-opencode": "^1.0.201",
+    "@ai-sdk/harness-pi": "^1.0.201",
+    "@ai-sdk/sandbox-just-bash": "^1.0.198",
+    "@ai-sdk/sandbox-vercel": "^1.0.198",
+    "ai": "^7.0.186",
+    "ai-sdk-sandbox-local": "^0.1.2",
+    "drizzle-orm": "^0.45.4",
+    "next": "^15.5.29",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "5.9"
+  }
+}
