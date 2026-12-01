@@ -26,6 +26,11 @@ export const projects = pgTable('projects', {
   modelProviderId: uuid('model_provider_id'),
   /** Optional git repository cloned into the workspace on first run. */
   repoUrl: text('repo_url'),
+  /** Template (stack) + version the environment is provisioned from. */
+  templateId: text('template_id').notNull().default('blank'),
+  templateVersion: text('template_version'),
+  /** Set once the environment has its SDK, starter code and git baseline. */
+  provisionedAt: timestamp('provisioned_at', { withTimezone: true }),
   /** Id of this project's live sandbox (one per project session). */
   sandboxRef: text('sandbox_ref'),
   /** Opaque harness resume state. Secret: never sent to the browser. */

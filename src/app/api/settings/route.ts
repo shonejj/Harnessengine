@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
-import { settingsView } from '@/core/settings/view';
-import { deleteSecret, getSecrets, setSecret } from '@/core/settings/secrets';
-import { getSetting, setSetting } from '@/core/settings/store';
-import { providerKind } from '@/core/settings/providers';
+import { settingsView } from '@/core/services/settings/view';
+import { deleteSecret, getSecrets, setSecret } from '@/core/services/settings/secrets';
+import { getSetting, setSetting } from '@/core/services/settings/store';
+import { providerKind } from '@/core/services/settings/providers';
 import { getEngine } from '@/core/engine';
 
 export const dynamic = 'force-dynamic';
@@ -84,7 +84,14 @@ export async function POST(req: Request) {
         await db.delete(schema.modelProviders).where(eq(schema.modelProviders.id, body.id));
         break;
       case 'provider.test':
-        return NextResponse.json(await testProvider(body.id));
+        // A failed test is a result, not an error.
+        return NextResponse.json(
+          await testProvider(body.id).catch((e: Error) => {
+            const code = networkErrorCode(e);
+            const unreachable = code || e.message === 'fetch failed' || e.name === 'TimeoutError';
+            return { ok: false, message: unreachable ? `Could not reach the endpoint${code ? ` (${code})` : ''}` : e.message };
+          }),
+        );
       case 'agent.save':
         for (const [k, v] of Object.entries((body.values ?? {}) as Record<string, string>)) {
           if (v === null) await deleteSecret(`agent:${body.harnessId}:${k}`);
@@ -112,4 +119,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
+}
+
+/** Dig the network error code (ECONNREFUSED, ENOTFOUND, …) out of a fetch failure. */
+function networkErrorCode(e: unknown): string | undefined {
+  const c = (e as { cause?: { code?: string; errors?: Array<{ code?: string }> } })?.cause;
+  return c?.code ?? c?.errors?.find((x) => x.code)?.code;
 }

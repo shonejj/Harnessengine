@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
     '@ai-sdk/harness-pi',
     '@ai-sdk/sandbox-vercel',
     '@ai-sdk/sandbox-just-bash',
-    'ai-sdk-sandbox-local',
     'pg',
     'esbuild',
     'e2b',

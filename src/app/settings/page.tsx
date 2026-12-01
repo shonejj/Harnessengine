@@ -1,4 +1,4 @@
-import { settingsView } from '@/core/settings/view';
+import { settingsView } from '@/core/services/settings/view';
 import { Page, PageHeader, Pill, ProviderMark } from '@/components/app/common';
 import { LinkTabs } from '@/components/app/link-tabs';
 import { ModelProviders } from '@/components/app/model-providers';

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { enrollNode } from '@/core/nodes/service';
+import { enrollNode } from '@/core/services/nodes';
 
 export async function POST(req: Request) {
   const { token, name, info } = await req.json();

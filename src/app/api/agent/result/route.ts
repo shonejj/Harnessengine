@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authNode } from '@/core/nodes/service';
-import { completeCommand } from '@/core/nodes/channel';
+import { authNode } from '@/core/services/nodes';
+import { completeCommand } from '@/core/services/nodes/channel';
 
 export async function POST(req: Request) {
   if (!(await authNode(req))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });

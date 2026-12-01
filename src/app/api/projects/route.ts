@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { createProject, listProjects } from '@/core/projects';
-import { startRun } from '@/core/runner/run';
+import { createProject, listProjects } from '@/core/services/projects';
+import { startRun } from '@/core/services/runs';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +21,8 @@ const Body = z.object({
   nodeId: z.string().uuid().optional(),
   modelProviderId: z.string().uuid().optional(),
   repoUrl: z.string().url().optional(),
+  templateId: z.string().optional(),
+  templateVersion: z.string().optional(),
   prompt: z.string().max(20000).optional(),
 });
 

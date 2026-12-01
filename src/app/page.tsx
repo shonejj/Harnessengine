@@ -1,8 +1,9 @@
 import Link from 'next/link';
+import { TimeAgo } from '@/components/app/time-ago';
 import { ArrowRightIcon, BotIcon, CloudIcon, FolderKanbanIcon, PlusIcon, ServerIcon } from 'lucide-react';
-import { listProjects, registrySnapshot } from '@/core/projects';
-import { listEnvironments } from '@/core/environments';
-import { listNodes } from '@/core/nodes/service';
+import { listProjects, registrySnapshot } from '@/core/services/projects';
+import { listEnvironments } from '@/core/services/environments';
+import { listNodes } from '@/core/services/nodes';
 import { Button } from '@/components/ui/button';
 import { EmptyState, Page, PageHeader, Pill, ProviderMark, StatCard, StatusPill, plural, timeAgo } from '@/components/app/common';
 
@@ -97,7 +98,7 @@ export default async function Home() {
                 <div>
                   <StatusPill status={p.status} />
                 </div>
-                <span className="text-sm text-muted-foreground">{timeAgo(p.updatedAt)}</span>
+                <span className="text-sm text-muted-foreground"><TimeAgo date={p.updatedAt} /></span>
                 <ArrowRightIcon className="size-4 text-muted-foreground opacity-0 transition group-hover:opacity-100" />
               </Link>
             );

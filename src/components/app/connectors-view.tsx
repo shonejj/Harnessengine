@@ -1,13 +1,14 @@
 'use client';
+import { TimeAgo } from '@/components/app/time-ago';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2Icon, ExternalLinkIcon, Loader2Icon, PlugZapIcon, Trash2Icon, XCircleIcon } from 'lucide-react';
-import type { ConnectorTemplate } from '@/core/connectors/catalog';
+import type { ConnectorTemplate } from '@/core/plugins/connectors';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { ConfigForm } from './config-form';
-import { Pill, timeAgo } from './common';
+import { ConfigForm } from '@/components/app/config-form';
+import { Pill, timeAgo } from '@/components/app/common';
 
 type Template = Omit<ConnectorTemplate, 'mcp' | 'env'>;
 type Connector = {
@@ -59,7 +60,7 @@ export function ConnectorsView({ templates, connectors }: { templates: Template[
                         <XCircleIcon className="size-3.5 text-destructive" />
                       ) : null}
                       <span className="truncate">{c.statusMessage ?? 'Not tested yet'}</span>
-                      {c.checkedAt && <span className="text-xs">· {timeAgo(c.checkedAt)}</span>}
+                      {c.checkedAt && <span className="text-xs">· <TimeAgo date={c.checkedAt} /></span>}
                     </div>
                   </div>
                   {c.tools.length > 0 && (

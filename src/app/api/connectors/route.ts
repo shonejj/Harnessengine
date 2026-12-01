@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { CONNECTOR_TEMPLATES } from '@/core/connectors/catalog';
-import { listConnectors, saveConnector } from '@/core/connectors/service';
+import { CONNECTOR_TEMPLATES } from '@/core/plugins/connectors';
+import { listConnectors, saveConnector } from '@/core/services/connectors';
 
 export const dynamic = 'force-dynamic';
 

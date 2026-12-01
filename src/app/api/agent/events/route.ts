@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { authNode } from '@/core/nodes/service';
-import { pushEvents } from '@/core/nodes/channel';
+import { authNode } from '@/core/services/nodes';
+import { pushEvents } from '@/core/services/nodes/channel';
 
 export async function POST(req: Request) {
   if (!(await authNode(req))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });

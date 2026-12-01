@@ -4,8 +4,8 @@
  * project. POST a RunAgentInput; the response is an SSE stream of AG-UI events.
  */
 import { EventType } from '@ag-ui/core';
-import { startRun } from '@/core/runner/run';
-import { subscribe, type BusMessage } from '@/core/runner/bus';
+import { startRun } from '@/core/services/runs';
+import { subscribe, type BusMessage } from '@/core/services/bus';
 import type { RunEvent } from '@/core/types';
 
 export const dynamic = 'force-dynamic';

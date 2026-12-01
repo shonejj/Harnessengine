@@ -1,6 +1,6 @@
 /** Installs the curated skill catalog (fetched live from GitHub) into Postgres. */
-import { curatedSource } from '../core/skills/sources/curated';
-import { db, schema } from './index';
+import { curatedSource } from '@/core/plugins/skills/curated';
+import { db, schema } from '@/db';
 
 async function main() {
   const listings = await curatedSource.search('');

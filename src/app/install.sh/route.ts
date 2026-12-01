@@ -1,5 +1,5 @@
-import { installScript } from '@/core/nodes/service';
-import { publicUrl } from '@/core/settings/general';
+import { installScript } from '@/core/services/nodes';
+import { publicUrl } from '@/core/services/settings/general';
 
 export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {

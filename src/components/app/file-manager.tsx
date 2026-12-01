@@ -11,7 +11,7 @@ import { FileTree, FileTreeFile, FileTreeFolder } from '@/components/ai-elements
 import { CodeBlock, CodeBlockCopyButton } from '@/components/ai-elements/code-block';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EmptyState, Pill } from './common';
+import { EmptyState, Pill } from '@/components/app/common';
 import { cn } from '@/lib/utils';
 
 type Entry = { path: string; status: 'added' | 'modified' | 'deleted' | null };

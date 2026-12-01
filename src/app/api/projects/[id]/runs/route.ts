@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { cancelRun, startRun } from '@/core/runner/run';
+import { cancelRun, startRun } from '@/core/services/runs';
 
 export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string }> };

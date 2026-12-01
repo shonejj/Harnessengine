@@ -1,8 +1,8 @@
-import { registrySnapshot } from '@/core/projects';
-import { listInstalledSkills } from '@/core/skills/library';
-import { listConnectors } from '@/core/connectors/service';
-import { listNodes } from '@/core/nodes/service';
-import { listModelProviders } from '@/core/settings/credentials';
+import { registrySnapshot } from '@/core/services/projects';
+import { listInstalledSkills } from '@/core/services/skills/library';
+import { listConnectors } from '@/core/services/connectors';
+import { listNodes } from '@/core/services/nodes';
+import { listModelProviders } from '@/core/services/settings/credentials';
 import { Page, PageHeader } from '@/components/app/common';
 import { NewProjectForm } from '@/components/app/new-project-form';
 

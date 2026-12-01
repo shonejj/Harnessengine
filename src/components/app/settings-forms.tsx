@@ -1,5 +1,5 @@
 'use client';
-import { ConfigForm, postSettings, type FormField } from './config-form';
+import { ConfigForm, postSettings, type FormField } from '@/components/app/config-form';
 
 export function AgentAccountForm({ harnessId, fields }: { harnessId: string; fields: FormField[] }) {
   return <ConfigForm fields={fields} submitLabel="Save credentials" onSave={(values) => postSettings({ action: 'agent.save', harnessId, values })} />;

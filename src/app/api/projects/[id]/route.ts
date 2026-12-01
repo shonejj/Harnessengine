@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { deleteProject, getProject, updateProject } from '@/core/projects';
+import { deleteProject, getProject, updateProject } from '@/core/services/projects';
 
 export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string }> };

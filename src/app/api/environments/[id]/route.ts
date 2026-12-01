@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { runLifecycle } from '@/core/environments';
+import { runLifecycle } from '@/core/services/environments';
 
 const Body = z.object({ action: z.enum(['stop', 'start', 'snapshot', 'restore', 'destroy']), arg: z.string().optional() });
 

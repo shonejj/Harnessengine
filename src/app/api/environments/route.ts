@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { environmentEvents, listEnvironments, refreshMetrics } from '@/core/environments';
+import { environmentEvents, listEnvironments, refreshMetrics } from '@/core/services/environments';
 
 export const dynamic = 'force-dynamic';
 

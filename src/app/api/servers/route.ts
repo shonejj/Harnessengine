@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { listNodes } from '@/core/nodes/service';
+import { listNodes } from '@/core/services/nodes';
 
 export const dynamic = 'force-dynamic';
 export async function GET() {

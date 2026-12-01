@@ -1,6 +1,7 @@
 import { ServerIcon } from 'lucide-react';
-import { listNodes } from '@/core/nodes/service';
-import { listProjects } from '@/core/projects';
+import { TimeAgo } from '@/components/app/time-ago';
+import { listNodes } from '@/core/services/nodes';
+import { listProjects } from '@/core/services/projects';
 import { EmptyState, formatDuration, Meter, Page, PageHeader, Pill, StatusPill, plural, timeAgo } from '@/components/app/common';
 import { AddServer } from '@/components/app/add-server';
 import { AutoRefresh } from '@/components/app/auto-refresh';
@@ -47,7 +48,7 @@ export default async function ServersPage() {
                       </div>
                     </div>
                     <div className="text-right text-xs text-muted-foreground">
-                      Last seen {timeAgo(n.lastSeenAt)}
+                      Last seen <TimeAgo date={n.lastSeenAt} />
                       <div>Up {formatDuration(m.uptimeSec)}</div>
                     </div>
                   </div>

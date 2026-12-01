@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { installSkill } from '@/core/skills/library';
+import { installSkill } from '@/core/services/skills/library';
 
 const Listing = z.object({
   id: z.string(),

@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
-import type { SettingsView } from '@/core/settings/view';
-import { ConfigForm, postSettings } from './config-form';
-import { Pill, ProviderMark } from './common';
+import type { SettingsView } from '@/core/services/settings/view';
+import { ConfigForm, postSettings } from '@/components/app/config-form';
+import { Pill, ProviderMark } from '@/components/app/common';
 
 type P = SettingsView['sandboxes'][number];
 

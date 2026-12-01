@@ -1,9 +1,10 @@
 'use client';
+import { TimeAgo } from '@/components/app/time-ago';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CameraIcon, HistoryIcon, Loader2Icon, PauseIcon, PlayIcon, Trash2Icon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { formatDuration, Meter, ProviderMark, StatusPill, timeAgo } from './common';
+import { formatDuration, Meter, ProviderMark, StatusPill } from '@/components/app/common';
 
 export type EnvRow = {
   id: string;
@@ -71,8 +72,8 @@ export function EnvironmentCard({
           </div>
         </div>
         <div className="text-right text-xs text-muted-foreground">
-          <div>Active {timeAgo(env.lastActiveAt)}</div>
-          <div>Created {timeAgo(env.createdAt)}</div>
+          <div><TimeAgo date={env.lastActiveAt} prefix="Active " /></div>
+          <div><TimeAgo date={env.createdAt} prefix="Created " /></div>
         </div>
       </div>
 
@@ -100,7 +101,7 @@ export function EnvironmentCard({
             <option value="">Restore snapshot…</option>
             {env.snapshots.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} · {timeAgo(s.createdAt)}
+                {s.name} · {new Date(s.createdAt).toISOString().slice(0, 16).replace('T', ' ')} UTC
               </option>
             ))}
           </select>
@@ -112,7 +113,7 @@ export function EnvironmentCard({
       </div>
       {env.snapshots.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <HistoryIcon className="size-3.5" /> {env.snapshots.length} snapshot{env.snapshots.length > 1 ? 's' : ''}, latest {timeAgo(env.snapshots.at(-1)!.createdAt)}
+          <HistoryIcon className="size-3.5" /> {env.snapshots.length} snapshot{env.snapshots.length > 1 ? 's' : ''}, latest <TimeAgo date={env.snapshots.at(-1)!.createdAt} />
         </div>
       )}
       {error && <div className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-destructive">{error}</div>}

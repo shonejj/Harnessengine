@@ -1,5 +1,5 @@
-import { CONNECTOR_TEMPLATES } from '@/core/connectors/catalog';
-import { listConnectors } from '@/core/connectors/service';
+import { CONNECTOR_TEMPLATES } from '@/core/plugins/connectors';
+import { listConnectors } from '@/core/services/connectors';
 import { Page, PageHeader } from '@/components/app/common';
 import { ConnectorsView } from '@/components/app/connectors-view';
 

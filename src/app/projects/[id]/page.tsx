@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getProject, registrySnapshot } from '@/core/projects';
-import { environmentEvents, lifecycleSupport, projectEnvironment, refreshMetrics } from '@/core/environments';
-import { listInstalledSkills } from '@/core/skills/library';
-import { listConnectors } from '@/core/connectors/service';
-import { listModelProviders } from '@/core/settings/credentials';
-import { listNodes } from '@/core/nodes/service';
+import { getProject, registrySnapshot } from '@/core/services/projects';
+import { environmentEvents, lifecycleSupport, projectEnvironment, refreshMetrics } from '@/core/services/environments';
+import { listInstalledSkills } from '@/core/services/skills/library';
+import { listConnectors } from '@/core/services/connectors';
+import { listModelProviders } from '@/core/services/settings/credentials';
+import { listNodes } from '@/core/services/nodes';
 import { ProjectWorkspace } from '@/components/app/project-workspace';
 import { ProviderMark, StatusPill } from '@/components/app/common';
 

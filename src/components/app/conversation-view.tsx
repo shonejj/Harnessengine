@@ -16,7 +16,7 @@ import { Task, TaskContent, TaskItem, TaskItemFile, TaskTrigger } from '@/compon
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { isLive, StatusPill } from './common';
+import { isLive, StatusPill } from '@/components/app/common';
 
 export type StreamMsg = { id: number; runId: string; type: string; payload: RunEvent; createdAt: string };
 export type RunRow = { id: string; prompt: string; status: string; startedAt: string };
@@ -81,12 +81,13 @@ function AssistantTurn({ events, live }: { events: StreamMsg[]; live: boolean })
               const r = results.get(p.toolCallId);
               const out = r ? (typeof r.output === 'string' ? r.output : JSON.stringify(r.output, null, 2)) : undefined;
               const s = summary(p.input);
+              const setupTitle = p.toolName === 'Setup' ? String((p.input as { title?: string })?.title ?? 'Setting up') : null;
               return (
                 <Tool key={e.id} defaultOpen={false} className="mb-0">
                   <ToolHeader
                     type="dynamic-tool"
                     toolName={p.toolName}
-                    title={`${FRIENDLY[p.toolName] ?? p.toolName}${s ? ` · ${s.length > 70 ? s.slice(0, 70) + '…' : s}` : ''}`}
+                    title={setupTitle ?? `${FRIENDLY[p.toolName] ?? p.toolName}${s ? ` · ${s.length > 70 ? s.slice(0, 70) + '…' : s}` : ''}`}
                     state={r ? (r.isError ? 'output-error' : 'output-available') : 'input-available'}
                   />
                   <ToolContent>

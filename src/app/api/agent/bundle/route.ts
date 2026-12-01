@@ -1,4 +1,4 @@
-import { agentBundle } from '@/core/nodes/service';
+import { agentBundle } from '@/core/services/nodes';
 
 export const dynamic = 'force-dynamic';
 export async function GET() {

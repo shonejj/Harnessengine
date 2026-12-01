@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
-import { authNode } from '@/core/nodes/service';
-import { takeCommands } from '@/core/nodes/channel';
+import { authNode } from '@/core/services/nodes';
+import { takeCommands } from '@/core/services/nodes/channel';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;

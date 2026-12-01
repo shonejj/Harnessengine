@@ -2,12 +2,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2Icon, Loader2Icon, PlusIcon, StarIcon, Trash2Icon, XCircleIcon, ZapIcon } from 'lucide-react';
-import type { SettingsView } from '@/core/settings/view';
+import type { SettingsView } from '@/core/services/settings/view';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Pill } from './common';
+import { Pill } from '@/components/app/common';
 
 type Kind = SettingsView['providerKinds'][number];
 type Provider = SettingsView['providers'][number];
@@ -55,21 +55,22 @@ function ProviderDialog({ kind, existing, onClose }: { kind: Kind; existing?: Pr
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-1.5">
-            <Label>Display name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <Label htmlFor="p-name">Display name</Label>
+            <Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           {(kind.needsBaseUrl || kind.defaultBaseUrl) && (
             <div className="grid gap-1.5">
-              <Label>Base URL</Label>
-              <Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={kind.kind === 'custom-anthropic' ? 'https://llm.example.com' : 'https://llm.example.com/v1'} />
+              <Label htmlFor="p-base">Base URL</Label>
+              <Input id="p-base" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={kind.kind === 'custom-anthropic' ? 'https://llm.example.com' : 'https://llm.example.com/v1'} />
             </div>
           )}
           {kind.fields.map((f) => (
             <div key={f.name} className="grid gap-1.5">
-              <Label>
+              <Label htmlFor={`p-${f.name}`}>
                 {f.label} {f.optional && <span className="font-normal text-muted-foreground">(optional)</span>}
               </Label>
               <Input
+                id={`p-${f.name}`}
                 type={f.secret ? 'password' : 'text'}
                 autoComplete="off"
                 placeholder={existing?.secrets[f.name] ? `Saved ${existing.secrets[f.name].hint} – type to replace` : f.placeholder}
@@ -78,8 +79,8 @@ function ProviderDialog({ kind, existing, onClose }: { kind: Kind; existing?: Pr
             </div>
           ))}
           <div className="grid gap-1.5">
-            <Label>Models</Label>
-            <Input value={models} onChange={(e) => setModels(e.target.value)} placeholder="model-a, model-b" />
+            <Label htmlFor="p-models">Models</Label>
+            <Input id="p-models" value={models} onChange={(e) => setModels(e.target.value)} placeholder="model-a, model-b" />
             <p className="text-xs text-muted-foreground">Works with: {kind.agents.join(', ')}</p>
           </div>
           <label className="flex items-center gap-2 text-sm">

@@ -3,12 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, GitBranchIcon, Loader2Icon, PlugIcon, SparklesIcon, WandSparklesIcon } from 'lucide-react';
-import type { RegistrySnapshot } from '@/core/projects';
+import type { RegistrySnapshot } from '@/core/services/projects';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Pill, ProviderMark } from './common';
+import { Pill, ProviderMark } from '@/components/app/common';
 import { cn } from '@/lib/utils';
 
 type Rec = { name: string; title: string; reason: string; confidence: number };
@@ -65,6 +65,11 @@ export function NewProjectForm({
   const [name, setName] = useState('');
   const [prompt, setPrompt] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
+  const templates = registry.templates;
+  const [templateId, setTemplateId] = useState('blank');
+  const [version, setVersion] = useState('latest');
+  const [importing, setImporting] = useState(false);
+  const template = templates.find((t) => t.id === templateId);
   const [agentId, setAgentId] = useState(agents.find((a) => a.status.ready && a.id !== 'demo')?.id ?? 'demo');
   const [placeId, setPlaceId] = useState(
     places.find((p) => p.status.ready && p.id !== 'local' && p.id !== 'server')?.id ?? (nodes.some((n) => n.online) ? 'server' : 'local'),
@@ -116,7 +121,9 @@ export function NewProjectForm({
         sandboxProvider: placeId,
         nodeId: placeId === 'server' ? nodeId : undefined,
         modelProviderId: providerId || undefined,
-        repoUrl: repoUrl || undefined,
+        repoUrl: importing && repoUrl ? repoUrl : undefined,
+        templateId,
+        templateVersion: version,
         skills: [...picked],
         connectors: [...pickedConnectors],
         prompt,
@@ -133,6 +140,7 @@ export function NewProjectForm({
     !agent.status.ready && `${agent.name} needs an API key`,
     !place.status.ready && `${place.name} is not set up`,
     placeId === 'server' && !nodeId && 'Pick a server',
+    importing && !/^(https?|git|ssh|file):\/\/|^git@/.test(repoUrl) && 'Enter a repository URL',
   ].filter(Boolean) as string[];
 
   return (
@@ -150,22 +158,55 @@ export function NewProjectForm({
                 placeholder="e.g. Build a landing page for our new invoicing product with a waitlist form"
               />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <Label htmlFor="name">Project name</Label>
-                <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Invoicing landing page" />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="repo" className="flex items-center gap-1.5">
-                  <GitBranchIcon className="size-3.5" /> Start from a repository <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Input id="repo" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/acme/website" />
-              </div>
+            <div className="grid max-w-md gap-1.5">
+              <Label htmlFor="name">Project name</Label>
+              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Invoicing landing page" />
             </div>
           </div>
         </Section>
 
-        <Section n={2} title="Choose an agent" description="Each agent is a different AI coding assistant. They all get the same skills and connectors.">
+        <Section n={2} title="Choose a starting point" description="A ready-made template installs the SDK and a starter app for you. Or import your own repository.">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {templates.map((t) => (
+              <Choice key={t.id} selected={!importing && templateId === t.id} onClick={() => { setImporting(false); setTemplateId(t.id); setVersion(t.versions.find((v) => v.default)?.id ?? t.versions[0].id); }}>
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-xs font-bold text-brand-700">{t.logo}</span>
+                <div className="min-w-0 pr-5">
+                  <div className="text-sm font-semibold">{t.name}</div>
+                  <div className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{t.tagline}</div>
+                </div>
+              </Choice>
+            ))}
+            <Choice selected={importing} onClick={() => { setImporting(true); setTemplateId('blank'); }}>
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                <GitBranchIcon className="size-4" />
+              </span>
+              <div className="min-w-0 pr-5">
+                <div className="text-sm font-semibold">Import from Git</div>
+                <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">Clone an existing repository into the environment.</div>
+              </div>
+            </Choice>
+          </div>
+          {importing ? (
+            <div className="mt-4 grid max-w-xl gap-1.5">
+              <Label htmlFor="repo">Repository URL</Label>
+              <Input id="repo" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/acme/website" />
+              <p className="text-xs text-muted-foreground">Private GitHub repositories use the token from your GitHub connector.</p>
+            </div>
+          ) : (
+            template && template.versions.length > 1 && (
+              <div className="mt-4 grid max-w-xs gap-1.5">
+                <Label>Version</Label>
+                <select className="h-9 rounded-md border bg-background px-3 text-sm" value={version} onChange={(e) => setVersion(e.target.value)}>
+                  {template.versions.map((v) => (
+                    <option key={v.id} value={v.id}>{v.label}</option>
+                  ))}
+                </select>
+              </div>
+            )
+          )}
+        </Section>
+
+        <Section n={3} title="Choose an agent" description="Each agent is a different AI coding assistant. They all get the same skills and connectors.">
           <div className="grid gap-2.5 sm:grid-cols-2">
             {agents.map((a) => (
               <Choice key={a.id} selected={agentId === a.id} onClick={() => setAgentId(a.id)}>
@@ -198,7 +239,7 @@ export function NewProjectForm({
           )}
         </Section>
 
-        <Section n={3} title="Where should it run?" description="Every project gets its own private environment. Pick a cloud provider or one of your own servers.">
+        <Section n={4} title="Where should it run?" description="Every project gets its own private environment. Pick a cloud provider or one of your own servers.">
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {places.map((p) => (
               <Choice key={p.id} selected={placeId === p.id} onClick={() => setPlaceId(p.id)}>
@@ -247,7 +288,7 @@ export function NewProjectForm({
           )}
         </Section>
 
-        <Section n={4} title="Skills and connectors" description="Skills teach the agent how to work. Connectors give it access to your tools.">
+        <Section n={5} title="Skills and connectors" description="Skills teach the agent how to work. Connectors give it access to your tools.">
           <div className="mb-2 flex items-center gap-2 text-sm font-medium">
             <SparklesIcon className="size-4 text-primary" /> Skills
             {recs.some((r) => r.confidence >= 0.5) && (
@@ -325,6 +366,10 @@ export function NewProjectForm({
               </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">Starting point</dt>
+              <dd className="truncate font-medium">{importing ? 'Git repository' : `${template?.name}${template && template.versions.length > 1 ? ` · ${template.versions.find((v) => v.id === version)?.label}` : ''}`}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
               <dt className="text-muted-foreground">Skills</dt>
               <dd className="font-medium">{picked.size}</dd>
             </div>
@@ -332,7 +377,7 @@ export function NewProjectForm({
               <dt className="text-muted-foreground">Connectors</dt>
               <dd className="font-medium">{pickedConnectors.size}</dd>
             </div>
-            {repoUrl && (
+            {importing && repoUrl && (
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted-foreground">Repository</dt>
                 <dd className="truncate font-medium">{repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '')}</dd>

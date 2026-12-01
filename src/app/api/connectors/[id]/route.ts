@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
-import { deleteConnector, testConnector } from '@/core/connectors/service';
+import { deleteConnector, testConnector } from '@/core/services/connectors';
 
 type Ctx = { params: Promise<{ id: string }> };
 

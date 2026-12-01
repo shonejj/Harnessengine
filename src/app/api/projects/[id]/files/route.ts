@@ -2,12 +2,12 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
-import { peekProjectSandbox } from '@/core/runner/sandbox-pool';
+import { peekProjectSandbox } from '@/core/services/sandbox-pool';
 
 export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string }> };
 
-const LIST = `if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+const LIST = `if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ]; then
   echo "__GIT__ $(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
   git ls-files -co --exclude-standard
   echo "__STATUS__"

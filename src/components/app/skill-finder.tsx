@@ -4,7 +4,7 @@ import { CheckIcon, ExternalLinkIcon, Loader2Icon, PlusIcon, SearchIcon, Sparkle
 import type { SkillListing } from '@/core/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Pill } from './common';
+import { Pill } from '@/components/app/common';
 import { cn } from '@/lib/utils';
 
 type Installed = { id: string; name: string; description: string; repo: string | null; sourceId: string; size: number; tags: string[] };

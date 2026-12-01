@@ -1,4 +1,5 @@
 'use client';
+import { TimeAgo } from '@/components/app/time-ago';
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CloudIcon, FolderTreeIcon, MessagesSquareIcon, SlidersHorizontalIcon } from 'lucide-react';
@@ -7,10 +8,10 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
-import { ConversationView, type RunRow, type StreamMsg } from './conversation-view';
-import { FileManager } from './file-manager';
-import { EnvironmentCard, type EnvRow, type Lifecycle } from './environment-card';
-import { EmptyState, timeAgo } from './common';
+import { ConversationView, type RunRow, type StreamMsg } from '@/components/app/conversation-view';
+import { FileManager } from '@/components/app/file-manager';
+import { EnvironmentCard, type EnvRow, type Lifecycle } from '@/components/app/environment-card';
+import { EmptyState, timeAgo } from '@/components/app/common';
 import { cn } from '@/lib/utils';
 
 type Opt = { id: string; name: string };
@@ -128,7 +129,7 @@ export function ProjectWorkspace(props: {
                     <div className="min-w-0">
                       <div className="font-medium capitalize">{e.action}</div>
                       {e.message && <div className="truncate text-muted-foreground">{e.message}</div>}
-                      <div className="text-xs text-muted-foreground">{timeAgo(e.createdAt)}</div>
+                      <div className="text-xs text-muted-foreground"><TimeAgo date={e.createdAt} /></div>
                     </div>
                   </li>
                 ))}
@@ -186,6 +187,24 @@ export function ProjectWorkspace(props: {
             <Button onClick={save}>Save changes</Button>
             {saved && <span className="text-sm text-success">Saved</span>}
           </div>
+        </div>
+        <div className="mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-4 rounded-xl border border-destructive/30 bg-card p-6 shadow-xs">
+          <div>
+            <div className="font-semibold">Delete this project</div>
+            <p className="text-sm text-muted-foreground">Removes the project, its history and its environment. Push anything you want to keep first.</p>
+          </div>
+          <Button
+            variant="outline"
+            className="border-destructive/40 text-destructive hover:bg-danger-soft hover:text-destructive"
+            onClick={async () => {
+              if (!confirm(`Delete “${p.name}” and its environment? This cannot be undone.`)) return;
+              await fetch(`/api/projects/${p.id}`, { method: 'DELETE' });
+              router.push('/');
+              router.refresh();
+            }}
+          >
+            Delete project
+          </Button>
         </div>
       </TabsContent>
     </Tabs>

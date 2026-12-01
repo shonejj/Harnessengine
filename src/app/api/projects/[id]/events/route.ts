@@ -1,6 +1,6 @@
 /** Server-sent events: replay the project's event log, then stream live. */
-import { projectEvents } from '@/core/projects';
-import { subscribe, type BusMessage } from '@/core/runner/bus';
+import { projectEvents } from '@/core/services/projects';
+import { subscribe, type BusMessage } from '@/core/services/bus';
 
 export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string }> };

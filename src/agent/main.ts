@@ -14,8 +14,9 @@ import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { builtinHarnesses } from '../core/harnesses/builtin';
-import type { HarnessRunContext, RunEvent, SandboxSession } from '../core/types';
+import { builtinHarnesses } from '@/core/plugins/harnesses';
+import { baseEnv, createLocalSession, freePort } from '@/core/plugins/sandboxes/local-session';
+import type { HarnessRunContext, RunEvent, SandboxSession } from '@/core/types';
 
 const AGENT_VERSION = '0.2.0';
 const sh = promisify(execCb);
@@ -97,10 +98,16 @@ function inside(ws: string, p = '.') {
   return full;
 }
 
+const HOMES = join(WORK_DIR, 'homes');
+
 async function localSession(ws: string): Promise<SandboxSession> {
-  const { createLocalSandbox } = await import('ai-sdk-sandbox-local');
-  mkdirSync(wsDir(ws), { recursive: true });
-  return (await createLocalSandbox({ cwd: wsDir(ws) }).createSession({ sessionId: ws })) as SandboxSession;
+  return createLocalSession({
+    id: ws,
+    cwd: wsDir(ws),
+    home: join(HOMES, String(ws).replace(/[^\w.-]/g, '_')),
+    ports: [await freePort()],
+    label: `Workspace ${ws} on ${os.hostname()}.`,
+  });
 }
 
 const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
@@ -130,11 +137,12 @@ const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
   async exec({ workspace, command, cwd, env }) {
     mkdirSync(wsDir(workspace), { recursive: true });
     try {
-      const { stdout, stderr } = await sh(command, {
+      const home = join(HOMES, String(workspace).replace(/[^\w.-]/g, '_'));
+      mkdirSync(home, { recursive: true });
+      const { stdout, stderr } = await shFile('/bin/bash', ['-lc', command], {
         cwd: inside(workspace, cwd ?? '.'),
-        env: { ...process.env, ...(env ?? {}) },
+        env: baseEnv(home, { GIT_CEILING_DIRECTORIES: WORKSPACES, ...(env ?? {}) }) as unknown as NodeJS.ProcessEnv,
         maxBuffer: 32 * 1024 * 1024,
-        shell: '/bin/bash',
       });
       return { exitCode: 0, stdout, stderr };
     } catch (e: any) {
@@ -210,13 +218,8 @@ const handlers: Record<string, (p: any, id: string) => Promise<unknown>> = {
         abortSignal: controller.signal,
         saveResumeState: async (s) => void queue.push({ type: 'resume-state', state: s }),
         acquireSandbox: async () => {
-          const session = await localSession(p.workspace);
-          if (p.repoUrl && !existsSync(join(wsDir(p.workspace), '.git'))) {
-            const token = p.env?.GITHUB_TOKEN;
-            const url = token && p.repoUrl.startsWith('https://github.com/') ? p.repoUrl.replace('https://', `https://x-access-token:${token}@`) : p.repoUrl;
-            await session.run({ command: `git clone --depth 50 ${JSON.stringify(url)} .` });
-          }
-          return session;
+          // The control plane already provisioned the workspace (repo, SDK, starter).
+          return localSession(p.workspace);
         },
       };
       queue.push({ type: 'log', level: 'info', message: `Running on ${os.hostname()}` } satisfies RunEvent);

@@ -1,7 +1,8 @@
 import Link from 'next/link';
+import { TimeAgo } from '@/components/app/time-ago';
 import { ActivityIcon, CameraIcon, CloudIcon, PauseCircleIcon } from 'lucide-react';
-import { environmentEvents, listEnvironments, refreshMetrics } from '@/core/environments';
-import { settingsView } from '@/core/settings/view';
+import { environmentEvents, listEnvironments, refreshMetrics } from '@/core/services/environments';
+import { settingsView } from '@/core/services/settings/view';
 import { EmptyState, Page, PageHeader, StatCard, timeAgo } from '@/components/app/common';
 import { EnvironmentCard } from '@/components/app/environment-card';
 import { SandboxProviderCard } from '@/components/app/sandbox-provider-card';
@@ -81,7 +82,7 @@ export default async function EnvironmentsPage({ searchParams }: { searchParams:
                 <span className="w-24 font-medium capitalize">{e.action}</span>
                 <span className="w-56 truncate">{envName.get(e.environmentId)}</span>
                 <span className="flex-1 truncate text-muted-foreground">{e.message}</span>
-                <span className="text-muted-foreground">{timeAgo(e.createdAt)}</span>
+                <span className="text-muted-foreground"><TimeAgo date={e.createdAt} /></span>
               </div>
             ))
           ) : (

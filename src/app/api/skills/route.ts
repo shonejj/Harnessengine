@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { findSkills } from '@/core/skills/finder';
-import { listInstalledSkills } from '@/core/skills/library';
+import { findSkills } from '@/core/services/skills/finder';
+import { listInstalledSkills } from '@/core/services/skills/library';
 
 export const dynamic = 'force-dynamic';
 

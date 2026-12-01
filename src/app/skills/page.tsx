@@ -1,5 +1,5 @@
-import { registrySnapshot } from '@/core/projects';
-import { listInstalledSkills } from '@/core/skills/library';
+import { registrySnapshot } from '@/core/services/projects';
+import { listInstalledSkills } from '@/core/services/skills/library';
 import { Page, PageHeader } from '@/components/app/common';
 import { SkillFinder } from '@/components/app/skill-finder';
 

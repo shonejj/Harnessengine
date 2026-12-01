@@ -12,14 +12,25 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const NAV = [
-  { href: '/', label: 'Projects', icon: FolderKanbanIcon, match: (p: string) => p === '/' || p.startsWith('/projects') },
-  { href: '/environments', label: 'Environments', icon: CloudIcon },
-  { href: '/servers', label: 'Your servers', icon: ServerIcon },
-  { href: '/connectors', label: 'Connectors', icon: PlugIcon },
-  { href: '/skills', label: 'Skills', icon: SparklesIcon },
-  { href: '/agents', label: 'Agents', icon: BlocksIcon },
-  { href: '/settings', label: 'Settings', icon: SettingsIcon },
+type Item = { href: string; label: string; icon: typeof CloudIcon; match?: (p: string) => boolean };
+const NAV: Array<{ title: string; items: Item[] }> = [
+  {
+    title: 'Workspace',
+    items: [
+      { href: '/', label: 'Projects', icon: FolderKanbanIcon, match: (p: string) => p === '/' || p.startsWith('/projects') },
+      { href: '/skills', label: 'Skills', icon: SparklesIcon },
+    ],
+  },
+  {
+    title: 'Admin',
+    items: [
+      { href: '/environments', label: 'Environments', icon: CloudIcon },
+      { href: '/servers', label: 'Servers', icon: ServerIcon },
+      { href: '/connectors', label: 'Connectors', icon: PlugIcon },
+      { href: '/agents', label: 'Agents', icon: BlocksIcon },
+      { href: '/settings', label: 'Settings', icon: SettingsIcon },
+    ],
+  },
 ];
 
 export function Sidebar() {
@@ -37,7 +48,10 @@ export function Sidebar() {
         </span>
       </Link>
       <nav className="flex flex-1 flex-col gap-0.5 p-3">
-        {NAV.map((n) => {
+        {NAV.map((group) => (
+          <div key={group.title} className="mb-3">
+            <div className="px-3 pt-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{group.title}</div>
+        {group.items.map((n) => {
           const active = n.match ? n.match(path) : path.startsWith(n.href);
           return (
             <Link
@@ -53,6 +67,8 @@ export function Sidebar() {
             </Link>
           );
         })}
+          </div>
+        ))}
       </nav>
       <div className="m-3 rounded-lg border bg-brand-50 p-4">
         <div className="text-sm font-semibold text-brand-900">Bring your own server</div>

@@ -98,6 +98,8 @@ export interface SandboxAcquireOptions {
   env?: Record<string, string>;
   /** Self-hosted server to place the workspace on (server providers only). */
   nodeId?: string;
+  /** Project template (container providers start from its pre-baked image). */
+  stack?: { template: TemplatePlugin; version: string };
   abortSignal?: AbortSignal;
 }
 
@@ -220,4 +222,36 @@ export interface HarnessPlugin {
   /** Readiness given the credentials resolved for this agent. */
   status(env: Record<string, string>): PluginStatus;
   run(ctx: HarnessRunContext): AsyncIterable<RunEvent>;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Templates                                                                  */
+/* ------------------------------------------------------------------------ */
+
+export interface TemplateVersion {
+  id: string;
+  label: string;
+  default?: boolean;
+}
+
+/** A ready-made project stack: SDK + starter app + notes for the agent. */
+export interface TemplatePlugin {
+  id: string;
+  name: string;
+  tagline: string;
+  stack: string;
+  logo: string;
+  versions: TemplateVersion[];
+  /** Pre-baked container image for container providers (Docker, Cloudflare). */
+  image?(version: string): string;
+  /** Idempotent install script for VMs / servers that lack the SDK. */
+  install?(version: string): string;
+  /** Prints the toolchain version; non-zero exit means the SDK is missing. */
+  check(version: string): string;
+  /** Creates a starter app in an empty workspace. */
+  scaffold?(version: string): string;
+  /** How to build/run/test – written to AGENTS.md and given to the agent. */
+  notes(version: string): string;
+  /** Extra env for every process in the environment. */
+  env?(version: string): Record<string, string>;
 }

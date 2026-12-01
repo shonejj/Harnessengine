@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { CheckIcon, MinusIcon } from 'lucide-react';
-import { registrySnapshot } from '@/core/projects';
-import { PROVIDER_KINDS } from '@/core/settings/providers';
+import { registrySnapshot } from '@/core/services/projects';
+import { PROVIDER_KINDS } from '@/core/services/settings/providers';
 import { Page, PageHeader, Pill, ProviderMark } from '@/components/app/common';
 
 export const dynamic = 'force-dynamic';
