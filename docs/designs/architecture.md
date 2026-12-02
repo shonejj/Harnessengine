@@ -84,7 +84,7 @@ Dependencies point one way: `app → services → plugins → types`.
    - the template as `stack`;
    - the harness bootstrap recipe as `bootstrap`.
 
-   It records the environment using `meta.externalId ?? session.id`. A newly created sandbox, or one that reports `meta.fresh`, resets `provisioned_at` and the agent's resume state.
+   It records the environment using `meta.externalId ?? session.id`. A newly created sandbox, or one that reports `meta.fresh`, resets `provisioned_at` and the agent's resume state. Later turns resume by our `he-<project>` id, by `session.id` for `node` providers, or by `meta.resumeId` for providers that cannot name their sandboxes (Lambda MicroVMs).
 4. **Provisioning** (below) runs if `provisioned_at` is empty.
 5. **Execution**, chosen by the provider's declared `execution`:
    - `control-plane`: `harness.run` executes here against the session.
@@ -123,6 +123,7 @@ Template images: the Docker provider builds `harnessengine/<template>:<version>-
 | cloudflare | Container VM per project (Durable Object) | control plane, via the Worker API and WebSocket port proxy | stop, start, snapshot, restore, delete |
 | e2b | Firecracker microVM | control plane, via the adapter | pause/resume (memory kept), snapshot, delete |
 | vercel | Firecracker microVM | control plane, via the adapter | stop, start, delete |
+| lambda-microvm, lambda-microvm-docker | Firecracker microVM on AWS Lambda; the second image also runs Docker inside the VM | control plane, via `sandbox-agent.mjs` on the MicroVM endpoint (same API as the Cloudflare gateway, `http-session.ts`) | pause/resume (memory kept), delete; no snapshots; 8-hour lifetime |
 | aws | EC2 VM in the customer's account; installs the server agent through user-data | node | stop, start, AMI snapshot, terminate |
 | server | workspace folder on a customer server | node | snapshot, restore, delete |
 | local | folder on the control-plane host; disabled in production unless `ALLOW_LOCAL_SANDBOX=1` | control plane | snapshot, restore, delete |
@@ -183,7 +184,7 @@ Commands and events are accepted only from the server a command was sent to. Eve
 | Add a… | Implement | Required | Optional |
 | --- | --- | --- | --- |
 | Agent | `HarnessPlugin` (usually `defineAiSdkHarness`) | `id`, `name`, `vendor`, `description`, `tagline`, `runtimeLocation`, `credentials`, `models`, `capabilities`, `create` | `modelProviders`, `accountFields`, `providerEnv`, `formatMcp`, `defaultModel` |
-| Environment provider | `SandboxPlugin` | `id`, `name`, `tagline`, `description`, `kind`, `isolation`, `fields`, `status`, `create` (returns a session; honor `bootstrap`; may use `stack.template.image`) | `execution`, `resume`, `lifecycle`, `stopLabel`, `meta` (`externalId`, `nodeId`, `fresh`) |
+| Environment provider | `SandboxPlugin` | `id`, `name`, `tagline`, `description`, `kind`, `isolation`, `fields`, `status`, `create` (returns a session; honor `bootstrap`; may use `stack.template.image`) | `execution`, `resume`, `lifecycle`, `stopLabel`, `meta` (`externalId`, `nodeId`, `fresh`, `resumeId`) |
 | Template | `TemplatePlugin` | `id`, `name`, `tagline`, `stack`, `logo`, `versions`, `check`, `notes` | `image`, `install`, `scaffold`, `env` |
 | Skill source | `SkillSource` | `search`, `resolve` | – |
 | Connector | `ConnectorTemplate` | `id`, `name`, `category`, `description`, `logo`, `fields` | `mcp`, `env`, `docs` |

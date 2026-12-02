@@ -62,8 +62,9 @@ export async function acquireProjectSandbox(
     project.resumeState = null;
   }
 
-  // Node-executed providers are resumed by `nodeId/workspace`; others by our id.
-  const ref = plugin.execution === 'node' ? session.id : sandboxIdFor(project);
+  // Node-executed providers are resumed by `nodeId/workspace`; others by our
+  // id, unless the provider names its own (a Lambda MicroVM id).
+  const ref = plugin.execution === 'node' ? session.id : (session.meta?.resumeId ?? sandboxIdFor(project));
   if (project.sandboxRef !== ref) {
     await db.update(schema.projects).set({ sandboxRef: ref }).where(eq(schema.projects.id, project.id));
     project.sandboxRef = ref;

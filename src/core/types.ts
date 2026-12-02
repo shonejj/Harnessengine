@@ -96,6 +96,8 @@ export interface SandboxMeta {
   nodeId?: string;
   /** True when the environment booted from a clean image (workspace must be provisioned again). */
   fresh?: boolean;
+  /** Id to pass to `resume` later, for providers that cannot look a sandbox up by our sandboxId. */
+  resumeId?: string;
 }
 
 export type ProvidedSandbox = SandboxSession & { meta?: SandboxMeta };

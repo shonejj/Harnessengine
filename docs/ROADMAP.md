@@ -12,7 +12,7 @@ without changing the plugin contracts.
 ## Now: core (done in this iteration)
 
 - [x] Agents run through the AI SDK harness layer (Claude Code, Codex, Copilot, OpenCode, Pi).
-- [x] Environments with lifecycle and monitoring: Docker, Cloudflare, E2B, Vercel, EC2, your servers, this machine.
+- [x] Environments with lifecycle and monitoring: Docker, Cloudflare, E2B, Vercel, AWS Lambda MicroVMs, EC2, your servers, this machine.
 - [x] Project templates with SDKs provisioned automatically (.NET, Node.js, Python, Go, blank) or Git import.
 - [x] Isolated local workspaces: a private HOME and a filtered environment per project.
 - [x] Connectors (MCP), skills, encrypted credentials, custom model providers.

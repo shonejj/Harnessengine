@@ -5,7 +5,7 @@ Run AI coding agents (Claude Code, Codex, GitHub Copilot, OpenCode, Pi) in ready
 A project is a task stream with:
 
 - **a starting point**: a ready-made template (.NET, Node.js, Python, Go, or a blank workspace) with the SDK installed for you, or your own Git repository;
-- **an environment**: a Docker container, a tiny VM (Cloudflare, E2B, Vercel Sandbox, Amazon EC2), a workspace on **one of your own servers**, or a folder on this machine;
+- **an environment**: a Docker container, a tiny VM (Cloudflare, E2B, Vercel Sandbox, AWS Lambda MicroVMs, Amazon EC2), a workspace on **one of your own servers**, or a folder on this machine;
 - **an agent** connected to any **model provider**, including your own OpenAI- or Anthropic-compatible gateway;
 - **skills** (Superpowers, Karpathy guidelines, Ponytail, Caveman, Taste, …), suggested from the task text;
 - **connectors** (GitHub, Linear, Notion, Sentry, Supabase, Postgres, a browser, or any MCP server).
@@ -41,7 +41,7 @@ src/core/types.ts              every plugin contract
 src/core/engine.ts             registries + config loading
 src/core/plugins/
   harnesses/                   Claude Code, Codex, Copilot, OpenCode, Pi (via HarnessAgent) + offline demo
-  sandboxes/                   docker, cloudflare, e2b, vercel, aws, server, local
+  sandboxes/                   docker, cloudflare, e2b, vercel, lambda-microvm, aws, server, local
   templates/                   blank, node, python, dotnet, go
   skills/  connectors/         skill sources, connector catalog
 src/core/services/             projects, runs, provisioning, environments, servers (nodes), settings, skills
@@ -49,6 +49,7 @@ src/agent/main.ts              the server agent (bundled and served by the dashb
 src/app/                       pages + API routes (thin, call services)
 src/components/                ui (shadcn), ai-elements (Vercel AI Elements), app (screens)
 infra/cloudflare/              Worker + Container gateway for Cloudflare microVMs
+infra/lambda-microvm/          AWS Lambda MicroVM images (agent, agent + Docker) and the in-VM sandbox agent
 scripts/e2e.mjs                click-through test of every page action
 ```
 
@@ -82,6 +83,7 @@ The **Demo (offline)** agent with **This machine** or **Docker** works without A
 - add a model provider in **Settings** (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`);
 - for Docker, make sure the daemon is reachable. On hosts behind a TLS-inspecting proxy, set the network mode to `host`; the host's `NODE_EXTRA_CA_CERTS` is trusted inside the images automatically;
 - for Cloudflare: `cd infra/cloudflare && npm install && npx wrangler secret put GATEWAY_TOKEN && npx wrangler deploy`, then paste the URL and token under **Environments → Providers**;
+- for AWS Lambda MicroVMs: `npm run microvm:build -- --bucket <bucket> --role <build-role-arn>`, then enter the region and image name (see [infra/lambda-microvm](infra/lambda-microvm/README.md));
 - for your own servers: **Servers → Generate install command**, and run it on the server.
 
 ## Extending
@@ -113,7 +115,11 @@ Plugins import only `src/core/types.ts`, and services hand them platform capabil
   - Claude Code (This machine and Docker), Pi and OpenCode run up to the model call and stop only on the dummy key;
   - Copilot reaches ACP authentication;
   - Codex bootstraps, but this test network blocks `api.openai.com`.
-- **Not verified here:** real model output (no keys), deploying the Cloudflare Worker, and E2B, Vercel and AWS calls.
+- **Lambda MicroVMs**:
+  - verified against a fake Lambda MicroVMs service, through the real AWS SDK: create, files, commands, ports, pause, resume, delete;
+  - `sandbox-agent.mjs` and the Docker image's `start.sh` verified: Docker Compose ran through the agent with nested containers;
+  - not verified: the image builds themselves, because this network blocks the Amazon Linux package mirrors.
+- **Not verified here:** real model output (no keys), deploying the Cloudflare Worker, and E2B, Vercel, AWS and Lambda MicroVM calls against AWS itself.
 
 ## Screenshots
 
